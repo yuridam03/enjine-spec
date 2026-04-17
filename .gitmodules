@@ -1,0 +1,7 @@
+[submodule "enjine_app"]
+	path = enjine_app
+	url = https://github.com/Naoki-Takahashi0420/enjine_app.git
+
+[submodule "kiro-kit"]
+	path = kiro-kit
+	url = https://github.com/Naoki-Takahashi0420/kiro-kit.git
