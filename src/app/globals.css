@@ -1,0 +1,47 @@
+@import "tailwindcss" source(none);
+@source "../../src";
+
+:root {
+  --background: #FAFAF9;
+  --foreground: #292524;
+
+  /* Brand Primary (深紅) */
+  --brand-primary: #BB0000;
+  --brand-primary-hover: #9A0000;
+  --brand-primary-light: #FEE2E2;
+
+  /* Brand Secondary (金) */
+  --brand-secondary: #CA8A04;
+  --brand-secondary-hover: #A16207;
+  --brand-secondary-light: #FEF9C3;
+  --brand-secondary-text: #92400E;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-noto-sans-jp);
+  --font-serif: var(--font-noto-serif-jp);
+
+  /* Brand colors */
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-primary-light: var(--brand-primary-light);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-secondary-hover: var(--brand-secondary-hover);
+  --color-brand-secondary-light: var(--brand-secondary-light);
+  --color-brand-secondary-text: var(--brand-secondary-text);
+
+  /* Semantic colors */
+  --color-success: #16A34A;
+  --color-warning: #CA8A04;
+  --color-error: #DC2626;
+  --color-info: #2563EB;
+  --color-line-green: #06C755;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-noto-sans-jp), sans-serif;
+}

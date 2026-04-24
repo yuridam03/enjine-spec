@@ -1,0 +1,95 @@
+### 43-11. test環境 総合受け入れ確認
+- **背景/目的**:
+  - `43-1` 〜 `43-10` までで test 環境の deploy、legacy import、UI/UX 修正、performance 改善、runtime ownership 統一は個別に完了した。
+  - ただし、個別タスクの完了と「test 環境全体として受け入れ可能」は別問題であり、公開導線・会員導線・管理導線・infra を横断した最終 sign-off がまだない。
+  - Naoki から `ルートドメイン上 System Error` の報告もあり、少なくとも `/` を含む代表導線は live 環境で再確認する必要がある。
+  - 本 task では、test 環境をステークホルダーに再共有できる状態かを checklist で締める。
+- **非ゴール**:
+  - 新規機能の追加
+  - 本番環境への反映
+  - legacy import ルールの再設計
+- **関連する過去plan**:
+  - [2026-03-17_task43-deploy-test-environment.md](./2026-03-17_task43-deploy-test-environment.md)
+  - [2026-03-27_task67_firestore-supabase-bulk-importer-cutover-rehearsal.md](./2026-03-27_task67_firestore-supabase-bulk-importer-cutover-rehearsal.md)
+  - [2026-03-27_task63_uiux-p0-data-render-guards.md](./2026-03-27_task63_uiux-p0-data-render-guards.md)
+  - [2026-03-27_task64_uiux-p1-layout-overflow-touch.md](./2026-03-27_task64_uiux-p1-layout-overflow-touch.md)
+  - [2026-03-28_task55-10_attribution-cv-only-persistence.md](./2026-03-28_task55-10_attribution-cv-only-persistence.md)
+  - [2026-03-27_task24-1_admin-initial-load-performance.md](./2026-03-27_task24-1_admin-initial-load-performance.md)
+  - [2026-03-29_task24-2_admin-companies-pagination.md](./2026-03-29_task24-2_admin-companies-pagination.md)
+  - [2026-03-30_task43-10_test-env-process-ownership-unification.md](./2026-03-30_task43-10_test-env-process-ownership-unification.md)
+- **前提条件・制約**:
+  - live test 環境は `systemd + User=enjine_deployer + port 3037` に切替済みであること
+  - Basic 認証を通したうえでの live 確認を正とする
+  - 重大な不具合が見つかった場合、この task 自体で無理に修正せず follow-up task に切る
+- **設計方針**:
+  - チェックは `public / auth / member / admin / infra` の5区分で行う
+  - 各項目は「URL / 操作 / 期待結果 / 証跡」を揃える
+  - 代表画面は HTTP status だけでなく、実画面・実データ・主要アクションまで確認する
+  - root domain `/` は特別扱いし、`System Error` の再現有無を必ず記録する
+- **実装ステップ**:
+  1. 現時点の live test 環境バージョンと runtime 状態を記録する
+     - `scripts/acp/acpctl test-env-runtime verify --remote`
+  2. public 導線を確認する
+     - `/`
+     - `/companies`
+     - `/projects`
+     - 代表 company detail
+     - 代表 project detail
+  3. auth / onboarding 導線を確認する
+     - `/auth/login`
+     - 新規登録
+     - `66-1` の第三者提供同意チェック
+  4. member/company 導線を確認する
+     - `/company`
+     - `/company/badges`
+     - `/company/referrals`
+     - `/messages`
+     - `/messages/[chatRoomId]`
+     - `/notifications`
+  5. admin 導線を確認する
+     - `/admin/login`
+     - `/admin`
+     - `/admin/companies` の初回表示・検索・`さらに読み込む`
+     - `/admin/projects`
+     - `/admin/job-postings`
+  6. reliability / tracking を確認する
+     - `/api/attributions` が匿名 POST 経路として復活していないこと
+     - signup 時のみ attribution persist/link の前提が保たれていること
+  7. findings を整理する
+     - `受け入れ可`
+     - `軽微な follow-up`
+     - `test 環境再共有ブロッカー`
+     に分類して記録する
+- **チェックリスト（必須）**:
+  - public
+    - `/` が `200` で、`System Error` 文言が出ない
+    - `/companies`, `/projects` が `200`
+    - 代表詳細ページが `200`
+  - auth
+    - `/auth/login` が表示される
+    - 初期同意チェックが必須である
+  - member
+    - 会社ダッシュボード、通知、メッセージが主要表示崩れなく開く
+  - admin
+    - `/admin` が表示される
+    - `/admin/companies` が cursor pagination + `さらに読み込む`
+    - `/admin/projects`, `/admin/job-postings` が主要操作可能
+  - infra
+    - `scripts/acp/acpctl test-env-runtime verify --remote` が通る
+- **証跡**:
+  - `docs/screenshots/2026-03-30_task43-11_acceptance/`
+  - curl / API summary
+  - 必要なら Playwright 実行結果
+- **リスクとロールバック**:
+  - リスク: acceptance 中に未知の本番化バグが見つかる
+    - 対策: この task では原因と影響範囲を切り分け、修正自体は follow-up task に分離する
+  - リスク: Basic 認証や session 状態で再現がぶれる
+    - 対策: URL / 認証状態 / 操作手順を証跡に残す
+- **テスト計画**:
+  - live test 環境に対して checklist を一通り実施
+  - root `/` の再現性確認を最優先に行う
+  - 主要画面は screenshot か HTML 証跡を残す
+- **完了条件**:
+  - 必須 checklist が一通り埋まる
+  - `test 環境として再共有してよいか` の結論が出る
+  - follow-up が必要なら、Notion task まで切られている

@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/receiving-interest-decay",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/antisocial-check-expiry",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/badge-expiration",
+      "schedule": "0 1 * * *"
+    }
+  ]
+}

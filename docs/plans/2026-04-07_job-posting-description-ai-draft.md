@@ -1,0 +1,94 @@
+### 求人作成フォーム 仕事内容のAI文章生成機能
+- **背景/目的**:
+  - `src/components/job-postings/JobPostingForm.tsx` の `description` は完全手入力のみで、取引先から「仕事内容の叩き台を AI で生成したい」という要望が来ている。
+  - 対象は `/job-postings/new` と `/job-postings/[id]/edit` のフォームで、ユーザーがすでに入力した募集職種・雇用条件・勤務地などを材料に、`description` テキストエリアへ下書きを挿入できるようにする。
+  - 生成結果はあくまで補助であり、送信前にユーザーが確認・編集する前提を崩さない。
+- **非ゴール**:
+  - 案件投稿 (`projects`) 側の AI 文章生成は今回入れない。
+  - ストリーミング表示、会話 UI、生成履歴保存、利用量課金管理までは今回やらない。
+  - 任意の自由プロンプトをユーザーに入力させる機能は持たせない。フォーム値だけを材料に固定テンプレートで生成する。
+- **前提条件・制約**:
+  - 既存 repo に AI SDK 依存は入っていない。初回は SDK を増やさず、Node.js Route Handler から provider HTTP API を `fetch` で叩く。
+  - provider は `gemini` を既定にする。理由は低コスト・日本語下書き用途に十分で、Notion メモでも推奨されているため。`openai` は後方互換のため env で切替可能にしておくが、初回検証は `gemini` を正とする。
+  - route は認証必須、`phone_verified` 必須、`company_id` 必須。フォームから `companyName` を送らず、サーバー側で `companies.name` を解決する。
+  - company 単位の乱用防止は必要だが、初回は durable store を作らず best-effort の in-memory limiter でよい。`src/lib/auth/rate-limit.ts` の既存 store を流用し、`job-posting-ai-draft:${companyId}` キーで 1 日 20 回を上限にする。
+  - `description` の DB 制約は 5000 文字以内。生成結果は 600〜1200 文字程度の日本語本文を狙い、サーバー側で 5000 文字超過を reject する。
+- **設計方針**:
+  - `src/app/api/job-postings/ai-draft/route.ts` を新設し、`POST` でフォームのサブセットを受ける。
+  - リクエスト受け取り後に `getCurrentUser()` と `createAdminClient()` で current user / company を解決し、`company.status === 'active'` も確認する。仮登録企業には既存の求人作成制約と同じく 403 を返す。
+  - AI へ渡す入力は `title`, `jobType`, `salaryType`, `salaryMinAmount`, `salaryMaxAmount`, `state`, `city`, `station`, `benefits`, `workingHours`, `holiday`, `requirements`, `businessContents`, `jobInformation` に限定する。`description` 自体は入力に含めず、既存本文の自己増幅を防ぐ。
+  - プロンプトは repo 内テンプレート関数で組み立てる。system 指示では「日本の求人票の下書きを作る」「誇大表現禁止」「フォームに無い情報を捏造しない」「箇条書きではなく自然な本文」「出力は本文のみ」を固定し、ユーザー入力はラベル付きの参考データとして埋め込む。
+  - provider 抽象は薄く保つ。`src/lib/ai/job-posting-description-draft.ts` に `generateJobPostingDescriptionDraft(input)` を置き、その内部で `AI_PROVIDER=gemini|openai` を切り替える。provider ごとの HTTP 呼び出しは `src/lib/ai/providers/gemini.ts` と `src/lib/ai/providers/openai.ts` に分ける。
+  - UI は `仕事内容` テキストエリアの見出し行に `AIで下書き生成` ボタンを追加する。通信中は disabled + spinner 文言にする。既に `description` に文字がある場合は、即上書きせず `window.confirm('現在の仕事内容をAI生成文で置き換えますか？')` を挟む。
+  - 生成成功時は `description` を AI 返却値で置換し、補助文として「AI生成文です。送信前に必ず確認してください。」を表示する。生成失敗時は既存の `serverError` 表示帯に寄せる。
+  - route は一括 JSON 応答で十分。`{ description: string }` を返し、ストリーミングは採らない。
+- **影響範囲**:
+  - 実装:
+    - `src/components/job-postings/JobPostingForm.tsx`
+    - `src/app/api/job-postings/ai-draft/route.ts`
+    - `src/lib/ai/job-posting-description-draft.ts`
+    - `src/lib/ai/providers/gemini.ts`
+    - `src/lib/ai/providers/openai.ts`
+    - `src/lib/monitoring/logger.ts`（既存 helper を使うだけで済めば変更不要）
+    - `.env.production.example`
+  - テスト:
+    - `src/__tests__/unit/components/job-postings/JobPostingForm.test.tsx`
+    - `src/__tests__/integration/job-postings/ai-draft-api.test.ts`
+    - `src/__tests__/unit/ai/job-posting-description-draft.test.ts`
+- **実装ステップ**:
+  1. `src/lib/ai/job-posting-description-draft.ts` を追加し、入力 schema・プロンプト組み立て・provider 切替・出力整形をまとめる。出力は trim 済み本文 1 本だけを返し、空文字・5000 文字超過・危険な制御文字混入は error にする。
+  2. `src/lib/ai/providers/gemini.ts` / `openai.ts` を追加し、SDK 追加なしの `fetch` 実装で `generateText(prompt)` を返す。env は `AI_PROVIDER`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, 必要なら `OPENAI_MODEL` を読む。Gemini 既定モデルは `gemini-2.5-flash`、OpenAI fallback は `gpt-4o-mini` とする。
+  3. `src/app/api/job-postings/ai-draft/route.ts` を追加し、`apiRateLimit` とは別に company 単位 `checkRateLimit("job-posting-ai-draft:${companyId}", 20, 86400000)` を掛ける。認証・phone/company/status を確認後、company 名を DB から読み、AI 生成を呼ぶ。429/400/403/502 の失敗系を明示する。
+  4. `src/components/job-postings/JobPostingForm.tsx` に `isGeneratingDescription` state と `handleGenerateDescriptionDraft` を追加する。現在のフォーム値から API を叩き、成功時は `description` を置換、失敗時は `serverError` に寄せる。既存本文がある時は confirm を挟む。
+  5. `JobPostingForm` の UI を調整し、`仕事内容` ラベル横に補助ボタンを置く。ボタンは `title` 未入力時 disabled にし、「まず募集職種を入力してください」の説明を添える。生成中は二重送信を防ぎ、下書き保存・審査提出と同時押しできないよう `isSubmitting || isGeneratingDescription` でまとめて制御する。
+  6. `.env.production.example` に `AI_PROVIDER=gemini`, `GEMINI_API_KEY=`, `OPENAI_API_KEY=`, `OPENAI_MODEL=gpt-4o-mini` を追記する。
+  7. unit/integration test を追加し、provider fetch は mock する。外部 API 実通信テストはやらない。
+- **API / UX 詳細**:
+  - request body:
+    - `title: string` 必須
+    - `jobType?: string`
+    - `salaryType?: string`
+    - `salaryMinAmount?: number | null`
+    - `salaryMaxAmount?: number | null`
+    - `state?: string`
+    - `city?: string`
+    - `station?: string`
+    - `benefits?: string`
+    - `workingHours?: string`
+    - `holiday?: string`
+    - `requirements?: string`
+    - `businessContents?: string`
+    - `jobInformation?: string`
+  - response body:
+    - success: `{ description: string }`
+    - failure: `{ error: string }`
+  - status:
+    - `400`: title 欠落 / 入力 validation 失敗
+    - `401`: 未ログイン
+    - `403`: phone/company/company.status 不許可
+    - `429`: company 単位 rate limit 超過
+    - `502`: provider 応答不正・空応答
+- **テスト計画**:
+  - `src/__tests__/unit/components/job-postings/JobPostingForm.test.tsx`
+    - `AIで下書き生成` ボタンが表示される
+    - title 未入力時は disabled
+    - click で `/api/job-postings/ai-draft` を叩き、成功時に `description` へ反映される
+    - 既存本文ありで confirm を拒否した場合は API を叩かない
+    - 生成失敗時は `serverError` を表示する
+  - `src/__tests__/integration/job-postings/ai-draft-api.test.ts`
+    - 未認証 `401`
+    - phone 未確認/company 未所属/仮登録企業 `403`
+    - title 欠落 `400`
+    - company rate limit 超過 `429`
+    - provider 成功時 `200 { description }`
+  - `src/__tests__/unit/ai/job-posting-description-draft.test.ts`
+    - prompt builder が title/company/location/salary を正しく含む
+    - provider 切替が `AI_PROVIDER` に従う
+    - 空応答 / 長すぎる応答を reject する
+- **リスクとロールバック**:
+  - 外部 API 障害でフォーム全体が巻き込まれないよう、AI route failure は description 補助機能の失敗に閉じる。求人保存/提出は従来どおり使える状態を保つ。
+  - in-memory rate limit は multi-instance で完全ではない。初回は abuse 抑止の最低限と割り切り、必要なら後続で durable 化する。
+  - provider abstraction を先に作り込みすぎると無駄に複雑化する。今回は「求人 description 生成専用」の薄い abstraction に留める。
+  - モデル出力がフォーム情報を捏造するリスクがあるため、system prompt で禁止し、UI に「AI生成文は必ず確認」の注意書きを明示する。
+- **未決事項**:
+  - なし。初回実装では `Gemini 既定 / 一括返却 / 20件/日/company / title 必須 / 既存 description 上書き前 confirm` で固定して着手してよい。

@@ -1,0 +1,69 @@
+### 57-1. Google/Apple認証移行: auth provider schema・data migration
+- **背景/目的**:
+  - 現行 DB は `users.google_id` / `users.apple_id` / `users.email` 追加方式で、Google/Apple の認証識別子が `users` に混在している。Task 46 の本来設計どおり `user_auth_providers` を新設し、identifier 管理を正規化する。
+  - 同時に Task 56 の互換要件を満たすため、`users.line_user_id` は LINE 通知/解除の投影列として残し、認証の primary source を provider table 側へ移す土台を作る。
+- **非ゴール**:
+  - Google / Apple / LINE callback のアプリルート実装変更
+  - Profile UI の表示ロジック変更
+  - LINE unlink UX 自体の仕様変更
+- **関連する過去plan**:
+  - [2026-03-16_google-apple-auth-1_provider-foundation.md](./2026-03-16_google-apple-auth-1_provider-foundation.md)
+  - [2026-03-16_google-apple-auth-1_schema-core.md](./2026-03-16_google-apple-auth-1_schema-core.md)
+  - [2026-03-25_task57-user-auth-providers-migration.md](./2026-03-25_task57-user-auth-providers-migration.md)
+- **前提条件・制約**:
+  - `users.line_user_id` の UNIQUE 制約は維持する。Task 56 と LINE Messaging API がこの列を直接読むため。
+  - `users.email` は canonical verified email として残す。`users.google_id` / `users.apple_id` のみを削除対象とする。
+  - 新テーブルは provider-sensitive な情報を持つため、RLS は「本人のみ SELECT、CUD は service_role / SECURITY DEFINER 経由のみ」を基本にする。
+  - 57-1 は単独でマージ可能でなければならない。したがって旧 callback / Profile が残る期間は `users.google_id` / `users.apple_id` / `users.line_user_id` / `users.email` との互換を保つ staged rollout が必須。
+- **設計方針**:
+  - `user_auth_providers` スキーマ:
+    - `id TEXT PRIMARY KEY DEFAULT generate_prefixed_id('uap')`
+    - `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+    - `provider TEXT NOT NULL CHECK (provider IN ('line','google','apple'))`
+    - `provider_user_id TEXT NOT NULL`
+    - `email TEXT`
+    - `email_verified BOOLEAN NOT NULL DEFAULT FALSE`
+    - `display_name TEXT`
+    - `avatar_url TEXT`
+    - `metadata JSONB NOT NULL DEFAULT '{}'::jsonb`
+    - `last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+    - `created_at` / `updated_at`
+  - 制約 / index:
+    - `UNIQUE(provider, provider_user_id)`
+    - `UNIQUE(user_id, provider)`
+    - `idx_user_auth_providers_user_id`
+    - `idx_user_auth_providers_email_lower ON lower(email) WHERE email IS NOT NULL`
+  - Backfill:
+    - LINE: `users.line_user_id` から `provider='line'` 行を作成
+    - Google / Apple: `users.google_id` / `users.apple_id` と `users.email` から provider row を作成
+    - 既存 Google / Apple callback は verified email のみ `users.email` に保存しているため、migrate する `email_verified` は `TRUE` 固定で扱う
+  - Canonical data:
+    - `users.line_user_id` は `provider='line'` の mirror
+    - `users.email` は最初に確定した verified email の canonical 値として残し、自動では上書きしない
+    - `users.google_id` / `users.apple_id` は 57-4 まで rollout compatibility mirror として残し、新 RPC / wrapper から dual-write する
+- **影響範囲**:
+  - `supabase/migrations/*`
+  - `supabase/seed.sql`
+  - `src/types/database.ts`
+  - `src/types/domain.ts`
+  - `src/__tests__/integration/database.test.ts`
+- **実装ステップ**:
+  1. `user_auth_providers` の create migration を追加し、trigger / indexes / RLS (`SELECT user_id = public.requesting_user_id()`) を定義する。
+  2. 同 migration か後続 migration で backfill を実施する。`line` / `google` / `apple` の各 row を重複なく生成し、`metadata` に `migrated_from` と migration timestamp を保持する。併せて `supabase/seed.sql` を更新し、`db reset` 後の seed user にも provider row が必ず作られるようにする。
+  3. provider table を正とする新 RPC (`upsert_auth_provider_user`) を追加し、`upsert_social_user` / `upsert_line_user` は互換 wrapper に落とす。57-4 までの staged rollout 中は `users.google_id` / `users.apple_id` / `users.line_user_id` / `users.email` へ dual-write し、`GRANT EXECUTE` も現行同等に付与する。
+  4. `src/types/database.ts` を再生成し、`src/types/domain.ts` に `AuthProviderType` / `UserAuthProvider` / provider metadata 型を追加する。ただし legacy column はこの時点では残る前提で型差分を吸収する。
+  5. DB 統合テストを更新し、テーブル存在、制約、RLS、自動 backfill、seed 後の provider row、wrapper RPC の dual-write 整合を確認する。
+- **リスクとロールバック**:
+  - リスク: backfill 時に `(provider, provider_user_id)` の重複が存在すると migration が止まる。
+    - 対策: migration 前半で duplicate 検査 query を走らせ、検出時は明示的に abort する。
+  - リスク: `users.email` と provider row の email が衝突する。
+    - 対策: canonical email は既存 `users.email` を優先し、provider row 側に差分を記録して runtime で解決する。
+  - ロールバック: provider table と新 RPC を drop し、`google_id` / `apple_id` 列を復元する down migration を準備する。
+- **テスト計画**:
+  - `user_auth_providers` の unique 制約テスト
+  - self-select のみ許可される RLS テスト
+  - wrapper RPC から `users.line_user_id` / `users.email` が正しく同期されるテスト
+  - wrapper RPC から `users.google_id` / `users.apple_id` が rollout 期間中も同期されるテスト
+  - backfill 後の row 数が `line + google + apple` の非 null 件数と一致し、seed user にも provider row が存在するテスト
+- **未決事項**:
+  - なし。canonical email 維持と provider row 併記で進める。

@@ -1,0 +1,51 @@
+### Supabase admin client シングルトン化（メモリリーク対策）
+- **背景/目的**:
+  `src/lib/supabase/admin.ts` の `createAdminClient()` は現状 `@supabase/supabase-js` の client を毎回新規生成している。`grep -Rni --exclude='*.test.ts' --exclude='*.test.tsx' --exclude='*.spec.ts' --exclude='*.spec.tsx' --exclude-dir='__tests__' --include='*.ts' --include='*.tsx' "createAdminClient()" src | wc -l` の現行値は `197` で、middleware / page / API route / lib helper 全域から高頻度に呼ばれている。2026-04-06 18:03 JST の test 環境 stall では `RSS 1.2GB` まで膨らんでおり、真犯人は未確定でも共通層の無駄な client 再生成は止める価値が高い。目的は「同一 Node.js プロセス内では 1 個の Supabase admin client を再利用する」ことと、「service-role 専用 client で不要な auth 管理を止める」ことに限定する。
+- **非ゴール**:
+  今回の Plan で 2026-04-06 障害の真因を断定すること、middleware DB query 問題や multipart upload 二重保持を同時に直すこと、全 `createAdminClient()` 呼び出し箇所を個別リファクタすること、Edge/serverless 全 isolate 間で 1 個の client を共有すること、Supabase SDK の内部実装を差し替えること、test 環境 deploy や stall capture 実行そのものは含めない。
+- **関連する過去plan**:
+  `docs/plans/2026-04-06_middleware-db-query-removal-root-cause.md` - 18:03 障害の並列対策その1。middleware から `createAdminClient()` を外す前提整理。
+  `docs/plans/2026-04-04_project-attachment.md` - upload / storage 系の既存設計。storage 利用面の回帰観点参照用。
+  `src/lib/stripe/client.ts` - 既存の module-scope singleton 実装 precedent。
+- **前提条件・制約**:
+  `package.json` の現行 runtime は `next@16.1.6` / `react@19.2.3` / `@supabase/supabase-js@2.99.1`。この task では App Router の Node runtime 上で動く server code を主対象にする。
+  `createAdminClient()` の実運用呼び出しは現時点で 197 箇所、テストを含めると 362 箇所ある。既存テストの大半は `@/lib/supabase/admin` を mock しているため、実装差分は API 互換を維持すれば caller 変更なしで吸収できる見込みが高い。
+  Next.js の SSR/RSC/Route Handler は同一 worker process 内では module cache を共有する前提で動く一方、process restart・serverless cold start・別 worker 間では state は共有されない。この task の狙いは「process-level reuse」であり、cross-process singleton は求めない。
+  `globalThis` は dev HMR を跨いだ singleton 維持には有効だが、production leak 対策としては module-scope だけで十分な可能性が高い。まず module 変数を選び、dev で duplicate instance が問題化した場合にのみ `globalThis` 化を再検討する。
+  `src/middleware.ts` は現時点で `createAdminClient()` を使っているが、これは並列 Plan `docs/plans/2026-04-06_middleware-db-query-removal-root-cause.md` で除去対象になっている。middleware が残存したままでも本 task の実装は壊れないが、Edge/runtime 特性の差異を吸収する task ではない。
+  test 環境で RSS / stall を比較する場合は、`docs/plans/2026-04-06_middleware-db-query-removal-root-cause.md` の差分が同一 revision に入っているか、少なくとも `src/middleware.ts` から `createAdminClient()` が除去済みであることを前提条件にする。そうでない比較はこの Plan 単体の効果測定として扱わない。
+  `docs/plans/lessons.md` は確認済みだが、今回の singleton / Realtime cleanup に直接対応する既知 lesson は無かった。したがって failure pattern は 2026-04-06 outage メモと現行 code path から具体化する。
+  Realtime / Storage の副作用監査が必要。`grep -Rni --include='*.ts' --include='*.tsx' -E "channel\\(|storage\\.from\\(|realtime\\.setAuth\\(|\\.schema\\(" src/app src/lib` の現行確認では `src/app/api/chat-rooms/[id]/messages/route.ts` が `supabase.channel()` を使う唯一の callsite で、`realtime.setAuth()` / `schema()` の共有 mutator は見当たらない前提で進める。execution 時にも同 grep を再確認し、mutator hit が見つかった場合は singleton 対象から切り離す。
+- **設計方針**:
+  `src/lib/supabase/admin.ts` を `src/lib/stripe/client.ts` と同じ module-scope singleton に寄せる。`let adminClient: SupabaseClient<Database> | null = null` を持ち、初回呼び出し時だけ `createSupabaseClient<Database>(url, serviceRoleKey, options)` を実行する。
+  初期化オプションには `auth: { persistSession: false, autoRefreshToken: false }` を付与する。service-role client は browser session を持たず、token refresh や persistence を行う理由がないため、不要な auth manager / timer / listener 系の常駐余地を減らす狙いとする。
+  `createAdminClient()` の公開 API は維持し、呼び出し側の差分は原則ゼロにする。戻り値型を明示した方が test と review が安定するなら `SupabaseClient<Database>` を export 関数の戻り値に明記する。
+  `globalThis` は初手では使わない。理由は、production/test のリーク対策としては module cache で十分なこと、`globalThis` は test isolation と型定義を一段複雑にすること、別 worker / cold start を越えた共有はどのみち保証できないこと、の3点。
+  Realtime side effect の補修を同じ Plan に含める。singleton 化で shared client に channel state が残る時間が伸びるため、`src/app/api/chat-rooms/[id]/messages/route.ts` の broadcast はこの task で `try/finally` 化し、`let channel: ReturnType<typeof supabase.channel> | null = null` を block 外で宣言する。`channel.send()` が throw した場合だけでなく戻り値が `'timed out'` / `'error'` の場合も broadcast failure として `console.error` へ記録し、HTTP 応答は現状どおり成功系を維持する。`finally` では `if (channel) await supabase.removeChannel(channel)` を実行し、cleanup reject も別の `console.error` で握りつぶす。これを入れない場合は admin singleton 変更を merge しない。
+- **影響範囲**:
+  `src/lib/supabase/admin.ts` - singleton 化と auth option 追加の本命。
+  `src/lib/supabase/__tests__/admin.test.ts` - 新規。task 指定 path を優先し、Node environment で module cache と env stub を検証する。
+  `src/app/api/chat-rooms/[id]/messages/route.ts` - Realtime broadcast の `removeChannel()` を `try/finally` で必達化する対象。
+  `src/__tests__/integration/chat-rooms/messages.test.ts` - broadcast failure 時も cleanup が走ることを固定する候補。
+  `src/app/api/health/route.ts` - Node runtime で `createAdminClient()` を使う既存 surface。control-flow 回帰の補助確認対象。
+  `docs/plans/2026-04-06_middleware-db-query-removal-root-cause.md` - 並列 Plan との依存確認のみ。直接編集は不要。
+- **実装ステップ**:
+  1. `src/lib/supabase/admin.ts` に module-scope cache を追加し、`createAdminClient()` 初回だけ `createSupabaseClient` を呼ぶ形へ変更する。`auth.persistSession=false` と `auth.autoRefreshToken=false` を同時に設定し、既存の env 参照・関数シグネチャは維持する。コミットポイント: admin client singleton 実装完了。
+  2. `src/lib/supabase/__tests__/admin.test.ts` を追加する。`src/lib/supabase` 配下の既存 test は colocated だが、この task では要件で指定された path を優先する。`@vitest-environment node`、`vi.resetModules()`、`vi.stubEnv()`、`vi.mock('@supabase/supabase-js')` を使い、少なくとも以下を固定する: `createAdminClient() === createAdminClient()`、SDK factory が 1 回しか呼ばれないこと、初回生成時に `auth.persistSession=false` / `auth.autoRefreshToken=false` が渡ること、`vi.resetModules()` 後は新しい singleton が作られること。コミットポイント: singleton unit test 完了。
+  3. Realtime side effect を閉じる。`src/app/api/chat-rooms/[id]/messages/route.ts` の broadcast はこの task で `try/finally` 化し、`let channel: ReturnType<typeof supabase.channel> | null = null` を block 外で宣言する。`channel = supabase.channel(...)` 後に `send` を実行し、`channel.send()` が throw した場合に加えて戻り値が `'error'` / `'timed out'` の場合も broadcast failure として `console.error` に記録する。HTTP 応答は現状どおり成功系を維持し、`finally` では `if (channel) { const removeStatus = await supabase.removeChannel(channel); if (removeStatus !== 'ok') console.error(...) }` を実行する。`removeChannel()` 自体が reject した場合も別の `console.error` で握りつぶし、cleanup failure が request outcome を壊さないことを方針として固定する。コミットポイント: shared-client Realtime fix 完了。
+  4. focused verification を行う。実行コマンドは `npm run test -- src/lib/supabase/__tests__/admin.test.ts src/__tests__/integration/chat-rooms/messages.test.ts src/__tests__/unit/monitoring/health.test.ts` を基準にし、repo-wide test は回さない。`src/lib/supabase/__tests__/admin.test.ts` では real `@/lib/supabase/admin` を import しつつ `@supabase/supabase-js` だけを mock し、singleton identity・factory 1 回・auth option・query method を持つ戻り値・module reset 後の再生成を証明する。`src/__tests__/integration/chat-rooms/messages.test.ts` は既存 harness を拡張し、`createSupabaseMock()` から `channel`, `channelSend`, `removeChannel`, `storage.from` 配下の mock を expose して `reset()` で `mockReset()` / `mockClear()` できるようにしたうえで、`POST /api/chat-rooms/[id]/messages` の成功ケース、`channel.send()` が `'error'` / `'timed out'` を返すケース、throw するケース、`removeChannel()` が `'error'` / `'timed out'` を返すケース、reject するケースを追加する。各ケースで `console.error` spy により send failure / cleanup failure の log を固定し、`removeChannel()` が呼ばれること、必要なら deferred Promise で handler 完了前に cleanup が await されることを検証する。`src/__tests__/unit/monitoring/health.test.ts` は route control-flow の補助確認にとどめ、admin singleton 実装そのものの根拠には使わない。コミットポイント: local verification 完了。
+  5. test 環境では middleware Plan と合わせて検証する。`src/middleware.ts` から `createAdminClient()` が消えた revision を前提に、`/api/health` など Node runtime route の基本クエリ継続、RSS 推移、event loop stall 再発有無、Sentry/health の異常有無を確認する。`同一プロセス内で admin client が増殖しない` こと自体は live 観測ではなく Step 4 の unit test を証拠とし、test 環境では間接指標だけを見る。この step は観測的で非ブロッキングとし、middleware-removal revision が未反映なら `inconclusive` と記録して task 完了判定の blocker にはしない。
+- **リスクとロールバック**:
+  module-scope singleton は同一 process 内で state を共有するため、request ごとの ephemeral state を client にぶら下げる code があると副作用が顕在化する。今回確認できた high-risk 面は `src/app/api/chat-rooms/[id]/messages/route.ts` の Realtime channel cleanup で、singleton 本体と同じ change set で閉じる前提にする。
+  `persistSession: false` / `autoRefreshToken: false` は service-role server client では妥当だが、もし将来 `createAdminClient()` を user session 付き用途へ流用している callsite が紛れ込むと挙動差分になる。`SUPABASE_SERVICE_ROLE_KEY` を使う helper であることを Plan と test 名で明確化する。
+  module variable は worker/process 単位でしか効かない。したがって「cold start ごとに 1 個」は残るが、それは今回の許容範囲とする。真因が upload buffering や middleware query だった場合、この task 単独では RSS 改善量が限定的な可能性がある。
+  ロールバックは `src/lib/supabase/admin.ts` の singleton 化差分、`src/lib/supabase/__tests__/admin.test.ts`、および `src/app/api/chat-rooms/[id]/messages/route.ts` の cleanup 修正をまとめて戻す。module-scope singleton state は process に残るため、rollback 後は対象 worker/process を再起動して旧 in-memory state を破棄する。DB migration や env 追加は無く、rollback 後は admin test と chat route cleanup test を再実行して復元確認する。
+- **テスト計画**:
+  実行コマンドは `npm run test -- src/lib/supabase/__tests__/admin.test.ts src/__tests__/integration/chat-rooms/messages.test.ts src/__tests__/unit/monitoring/health.test.ts` を基準にし、repo-wide test は回さない。
+  新規 `src/lib/supabase/__tests__/admin.test.ts` で singleton identity、factory 呼び出し回数、auth option、query method を持つ戻り値、module reset 後の再生成を固定する。
+  既存 `src/__tests__/unit/monitoring/health.test.ts` は補助的に回すが、`createAdminClient` を mock しているため admin singleton 実装差分の根拠には使わない。
+  `src/__tests__/integration/chat-rooms/messages.test.ts` を追加/更新し、mock から `channel`, `channelSend`, `removeChannel`, `storage.from` 配下を外部制御できるようにして reset も追加する。`POST /api/chat-rooms/[id]/messages` の成功ケース、`channel.send()` が `'error'` / `'timed out'` を返すケース、throw するケース、`removeChannel()` が `'error'` / `'timed out'` を返すケース、reject するケースで API が成功応答を維持しつつ `removeChannel()` が必ず呼ばれること、send failure / cleanup failure が `console.error` に記録されること、必要なら deferred Promise で cleanup が await されることを固定する。
+  test 環境では middleware Plan 併用後に `scripts/ops/capture-enjine-test-stall.sh` の次回観測結果、`/api/health`、および stall 再発有無を比較し、因果ではなく改善の有無として扱う。
+- **未決事項**:
+  dev HMR で module-scope cache が十分か。production/test の主問題には効く前提で進めるが、開発中の duplicate client が実害化する場合だけ `globalThis` ベースへ昇格させる。
+  `createAdminClient()` の runtime verification を local mock test までで十分とするか、test 環境で `/api/health` 以外の DB route smoke を追加するか。stall capture の結果を見て必要最小限で決める。

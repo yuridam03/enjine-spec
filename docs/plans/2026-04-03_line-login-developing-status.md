@@ -1,0 +1,15 @@
+### LINEログイン developing status 対応
+- **種別**: 運用タスクの事後記録
+- **背景/目的**:
+  - LINE Login チャンネルが developing status のままで、一般ユーザーが LINE ログイン時に 400 エラーへ落ちる状態だった。
+  - 実際の対応は LINE Developers Console 側の設定変更で完了済みだが、Notion の `Planファイル` 欄が空で監査ノイズになっていた。
+- **実施内容**:
+  - LINE Developers Console で対象チャンネルを公開済みに変更した。
+  - Basic 認証 callback 除外とは別原因として切り分けたまま、LINE Login の公開状態だけを是正した。
+- **完了条件**:
+  - developing status が解除され、一般ユーザーの LINE ログイン導線がブロックされないこと。
+  - Notion 上で完了済みとして追跡できること。
+- **検証/証跡**:
+  - Notion 備考に `完了。2026-04-03 ヒクグモがLINE Developers Consoleでチャンネルを公開済に変更` が残っている。
+- **ロールバック**:
+  - なし。外部コンソール設定変更の記録のみ。

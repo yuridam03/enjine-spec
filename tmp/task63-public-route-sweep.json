@@ -1,0 +1,38 @@
+[
+  {
+    "route": "/companies",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  },
+  {
+    "route": "/projects",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  },
+  {
+    "route": "/companies/cmp_f46ac62fdcfda2007882c1",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  },
+  {
+    "route": "/companies/cmp_cd2b779f163ef449a0504d",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  },
+  {
+    "route": "/projects/prj_h2Nkbkk4VELX1hCRF2EJKg",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  },
+  {
+    "route": "/projects/prj_07444bd52cc2ae938dbdf2",
+    "status": 200,
+    "hitCount": 0,
+    "hits": []
+  }
+]

@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>建設円陣 — システム利用フロー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1a1a2e;
+    --slate: #4a4a6a;
+    --muted: #8888a4;
+    --cloud: #e8e8f0;
+    --paper: #f8f8fc;
+    --white: #ffffff;
+    --blue: #3b82f6;
+    --blue-light: #dbeafe;
+    --green: #10b981;
+    --green-light: #d1fae5;
+    --orange: #f59e0b;
+    --orange-light: #fef3c7;
+    --purple: #8b5cf6;
+    --purple-light: #ede9fe;
+    --red: #ef4444;
+    --red-light: #fee2e2;
+    --teal: #14b8a6;
+    --teal-light: #ccfbf1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    line-height: 1.8;
+    font-size: 14px;
+  }
+  .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+
+  h1 {
+    font-size: 1.8rem;
+    font-weight: 900;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .subtitle {
+    text-align: center;
+    color: var(--slate);
+    margin-bottom: 48px;
+  }
+
+  /* ===== ACTORS SECTION ===== */
+  .section-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 48px 0 24px;
+    padding-left: 16px;
+    border-left: 4px solid var(--blue);
+  }
+
+  .actors-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 20px;
+    margin-bottom: 48px;
+  }
+  .actor-card {
+    background: var(--white);
+    border-radius: 16px;
+    padding: 28px;
+    border: 1px solid var(--cloud);
+    box-shadow: 0 2px 12px rgba(0,0,0,.04);
+  }
+  .actor-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .actor-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.8rem;
+  }
+  .actor-icon.company { background: var(--blue-light); }
+  .actor-icon.worker { background: var(--green-light); }
+  .actor-icon.admin { background: var(--purple-light); }
+  .actor-name {
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+  .actor-role {
+    font-size: .8rem;
+    color: var(--muted);
+  }
+  .actor-desc {
+    font-size: .9rem;
+    color: var(--slate);
+    margin-bottom: 16px;
+  }
+  .actor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .action-tag {
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: .75rem;
+    font-weight: 500;
+  }
+  .action-tag.blue { background: var(--blue-light); color: var(--blue); }
+  .action-tag.green { background: var(--green-light); color: var(--green); }
+  .action-tag.orange { background: var(--orange-light); color: var(--orange); }
+  .action-tag.purple { background: var(--purple-light); color: var(--purple); }
+
+  /* ===== FLOW DIAGRAM ===== */
+  .flow-container {
+    background: var(--white);
+    border-radius: 20px;
+    padding: 40px;
+    border: 1px solid var(--cloud);
+    margin-bottom: 32px;
+    overflow-x: auto;
+  }
+  .flow-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .flow-title .emoji { font-size: 1.4rem; }
+  .flow-desc {
+    font-size: .85rem;
+    color: var(--muted);
+    margin-bottom: 32px;
+  }
+
+  /* Horizontal Flow */
+  .flow-horizontal {
+    display: flex;
+    align-items: flex-start;
+    gap: 0;
+    min-width: max-content;
+    padding: 20px 0;
+  }
+  .flow-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-width: 140px;
+    position: relative;
+  }
+  .flow-step-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.6rem;
+    margin-bottom: 12px;
+    position: relative;
+    z-index: 2;
+  }
+  .flow-step-icon.user { background: var(--blue-light); border: 3px solid var(--blue); }
+  .flow-step-icon.system { background: var(--green-light); border: 3px solid var(--green); }
+  .flow-step-icon.admin { background: var(--purple-light); border: 3px solid var(--purple); }
+  .flow-step-icon.notify { background: var(--orange-light); border: 3px solid var(--orange); }
+  .flow-step-icon.success { background: var(--teal-light); border: 3px solid var(--teal); }
+
+  .flow-step-label {
+    font-size: .85rem;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .flow-step-actor {
+    font-size: .7rem;
+    color: var(--muted);
+    padding: 2px 10px;
+    background: var(--cloud);
+    border-radius: 10px;
+  }
+  .flow-step-detail {
+    font-size: .75rem;
+    color: var(--slate);
+    margin-top: 8px;
+    max-width: 120px;
+  }
+
+  .flow-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--cloud);
+    font-size: 2rem;
+    margin: 0 -8px;
+    margin-top: 20px;
+    position: relative;
+    z-index: 1;
+  }
+  .flow-arrow::before {
+    content: "";
+    position: absolute;
+    width: 60px;
+    height: 3px;
+    background: var(--cloud);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .flow-arrow span {
+    background: var(--paper);
+    padding: 0 4px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ===== SCENARIO CARDS ===== */
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    gap: 24px;
+    margin-top: 32px;
+  }
+  .scenario-card {
+    background: var(--white);
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--cloud);
+  }
+  .scenario-header {
+    padding: 20px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 700;
+  }
+  .scenario-header.blue { background: var(--blue); color: white; }
+  .scenario-header.green { background: var(--green); color: white; }
+  .scenario-header.orange { background: var(--orange); color: white; }
+  .scenario-header.purple { background: var(--purple); color: white; }
+
+  .scenario-body {
+    padding: 24px;
+  }
+  .scenario-step {
+    display: flex;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--cloud);
+  }
+  .scenario-step:last-child { border-bottom: none; }
+  .scenario-num {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--cloud);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .8rem;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .scenario-content {
+    flex: 1;
+  }
+  .scenario-action {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .scenario-detail {
+    font-size: .8rem;
+    color: var(--slate);
+  }
+  .scenario-actor-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: .7rem;
+    font-weight: 600;
+    margin-left: 8px;
+  }
+  .scenario-actor-tag.user { background: var(--blue-light); color: var(--blue); }
+  .scenario-actor-tag.system { background: var(--green-light); color: var(--green); }
+  .scenario-actor-tag.admin { background: var(--purple-light); color: var(--purple); }
+
+  /* ===== SCREEN MOCKUPS ===== */
+  .screens-section {
+    margin-top: 64px;
+  }
+  .screen-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 24px;
+    margin-top: 24px;
+  }
+  .screen-card {
+    background: var(--white);
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--cloud);
+  }
+  .screen-header {
+    background: var(--ink);
+    color: white;
+    padding: 12px 16px;
+    font-size: .8rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .screen-header .dots {
+    display: flex;
+    gap: 6px;
+  }
+  .screen-header .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .screen-header .dot.red { background: #ff5f56; }
+  .screen-header .dot.yellow { background: #ffbd2e; }
+  .screen-header .dot.green { background: #27ca40; }
+
+  .screen-body {
+    padding: 20px;
+    min-height: 200px;
+  }
+  .screen-title {
+    font-size: .9rem;
+    font-weight: 700;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--cloud);
+  }
+  .screen-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--paper);
+    border-radius: 10px;
+    font-size: .85rem;
+  }
+  .screen-item-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+  }
+  .screen-badge {
+    margin-left: auto;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: .7rem;
+    font-weight: 600;
+  }
+  .screen-badge.pending { background: var(--orange-light); color: var(--orange); }
+  .screen-badge.active { background: var(--green-light); color: var(--green); }
+  .screen-badge.count { background: var(--red-light); color: var(--red); }
+
+  /* ===== DATA FLOW ===== */
+  .data-flow {
+    background: var(--white);
+    border-radius: 20px;
+    padding: 40px;
+    border: 1px solid var(--cloud);
+    margin-top: 32px;
+  }
+  .data-flow-diagram {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding: 40px 20px;
+  }
+  .data-entity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .data-entity-box {
+    width: 120px;
+    height: 80px;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .data-entity-box.user { background: var(--blue-light); border: 2px solid var(--blue); }
+  .data-entity-box.company { background: var(--green-light); border: 2px solid var(--green); }
+  .data-entity-box.project { background: var(--orange-light); border: 2px solid var(--orange); }
+  .data-entity-box.match { background: var(--purple-light); border: 2px solid var(--purple); }
+  .data-entity-box.chat { background: var(--teal-light); border: 2px solid var(--teal); }
+
+  .data-entity-label {
+    font-size: .75rem;
+    color: var(--muted);
+  }
+  .data-connector {
+    font-size: 1.5rem;
+    color: var(--cloud);
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .flow-container { padding: 24px 16px; }
+    .scenario-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<h1>建設円陣 システム利用フロー</h1>
+<p class="subtitle">誰が・いつ・何をするのか？を視覚化</p>
+
+<!-- ===== ACTORS ===== -->
+<h2 class="section-title">登場人物（アクター）</h2>
+
+<div class="actors-grid">
+  <div class="actor-card">
+    <div class="actor-header">
+      <div class="actor-icon company">🏗️</div>
+      <div>
+        <div class="actor-name">建設企業 A社</div>
+        <div class="actor-role">人手が足りない側（発注者）</div>
+      </div>
+    </div>
+    <p class="actor-desc">「来週から電気工事できる業者を探したい」<br>案件を投稿して、条件に合う企業を探す</p>
+    <div class="actor-actions">
+      <span class="action-tag blue">案件を投稿</span>
+      <span class="action-tag blue">応募を確認</span>
+      <span class="action-tag blue">承認・マッチング</span>
+      <span class="action-tag green">チャット</span>
+      <span class="action-tag orange">評価する</span>
+    </div>
+  </div>
+
+  <div class="actor-card">
+    <div class="actor-header">
+      <div class="actor-icon worker">⚡</div>
+      <div>
+        <div class="actor-name">建設企業 B社</div>
+        <div class="actor-role">仕事を受けたい側（受注者）</div>
+      </div>
+    </div>
+    <p class="actor-desc">「今月は空きがあるので仕事を取りたい」<br>案件を検索して応募、または直接オファーを受ける</p>
+    <div class="actor-actions">
+      <span class="action-tag blue">案件を検索</span>
+      <span class="action-tag blue">応募する</span>
+      <span class="action-tag green">チャット</span>
+      <span class="action-tag orange">評価する</span>
+      <span class="action-tag purple">受注意欲を設定</span>
+    </div>
+  </div>
+
+  <div class="actor-card">
+    <div class="actor-header">
+      <div class="actor-icon admin">👨‍💼</div>
+      <div>
+        <div class="actor-name">運営スタッフ</div>
+        <div class="actor-role">プラットフォーム管理者</div>
+      </div>
+    </div>
+    <p class="actor-desc">「安全なマッチングを維持する」<br>企業の審査、案件の承認、トラブル対応</p>
+    <div class="actor-actions">
+      <span class="action-tag purple">企業を承認</span>
+      <span class="action-tag purple">案件を審査</span>
+      <span class="action-tag purple">求人を承認</span>
+      <span class="action-tag purple">問題企業を停止</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MAIN FLOW ===== -->
+<h2 class="section-title">メインフロー：案件マッチングの流れ</h2>
+
+<div class="flow-container">
+  <div class="flow-title"><span class="emoji">🔄</span> 案件投稿 → マッチング → 工事完了</div>
+  <p class="flow-desc">A社（人手不足）が案件を投稿し、B社（仕事を探している）がマッチングするまでの流れ</p>
+
+  <div class="flow-horizontal">
+    <div class="flow-step">
+      <div class="flow-step-icon user">📝</div>
+      <div class="flow-step-label">案件を投稿</div>
+      <div class="flow-step-actor">A社</div>
+      <div class="flow-step-detail">必要な職種・人数・期間・報酬を入力</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon admin">🔍</div>
+      <div class="flow-step-label">運営が審査</div>
+      <div class="flow-step-actor">運営</div>
+      <div class="flow-step-detail">内容確認・承認 or 差し戻し</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon system">✅</div>
+      <div class="flow-step-label">案件を公開</div>
+      <div class="flow-step-actor">システム</div>
+      <div class="flow-step-detail">検索可能になる</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon notify">🔔</div>
+      <div class="flow-step-label">LINE通知</div>
+      <div class="flow-step-actor">システム</div>
+      <div class="flow-step-detail">条件に合う企業にお知らせ</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon user">🔎</div>
+      <div class="flow-step-label">案件を検索</div>
+      <div class="flow-step-actor">B社</div>
+      <div class="flow-step-detail">職種・エリア・報酬で絞り込み</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon user">🙋</div>
+      <div class="flow-step-label">応募する</div>
+      <div class="flow-step-actor">B社</div>
+      <div class="flow-step-detail">対応可能なスタッフを指定</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon user">👀</div>
+      <div class="flow-step-label">応募を確認</div>
+      <div class="flow-step-actor">A社</div>
+      <div class="flow-step-detail">B社の実績・評価を見る</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon success">🤝</div>
+      <div class="flow-step-label">マッチング成立</div>
+      <div class="flow-step-actor">A社が承認</div>
+      <div class="flow-step-detail">連絡先が開示される</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon system">💬</div>
+      <div class="flow-step-label">チャット開始</div>
+      <div class="flow-step-actor">A社 ↔ B社</div>
+      <div class="flow-step-detail">詳細をすり合わせ</div>
+    </div>
+
+    <div class="flow-arrow"><span>→</span></div>
+
+    <div class="flow-step">
+      <div class="flow-step-icon success">⭐</div>
+      <div class="flow-step-label">工事完了・評価</div>
+      <div class="flow-step-actor">双方</div>
+      <div class="flow-step-detail">相互に5段階評価</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DETAILED SCENARIOS ===== -->
+<h2 class="section-title">詳細シナリオ</h2>
+
+<div class="scenario-grid">
+  <div class="scenario-card">
+    <div class="scenario-header blue">
+      <span>📱</span> 新規登録の流れ
+    </div>
+    <div class="scenario-body">
+      <div class="scenario-step">
+        <div class="scenario-num">1</div>
+        <div class="scenario-content">
+          <div class="scenario-action">LINEでログイン <span class="scenario-actor-tag user">ユーザー</span></div>
+          <div class="scenario-detail">LINEアカウントで認証。表示名・アイコンを取得</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">2</div>
+        <div class="scenario-content">
+          <div class="scenario-action">SMS認証 <span class="scenario-actor-tag user">ユーザー</span></div>
+          <div class="scenario-detail">携帯番号を入力 → 届いたコードを入力（5分以内）</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">3</div>
+        <div class="scenario-content">
+          <div class="scenario-action">企業を選択 <span class="scenario-actor-tag user">ユーザー</span></div>
+          <div class="scenario-detail">「新規企業を作成」または「既存企業に参加（招待コード）」</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">4</div>
+        <div class="scenario-content">
+          <div class="scenario-action">企業情報を入力 <span class="scenario-actor-tag user">ユーザー</span></div>
+          <div class="scenario-detail">企業名・住所・建設業許可番号・得意分野など</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">5</div>
+        <div class="scenario-content">
+          <div class="scenario-action">運営が審査 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">情報を確認 → 承認で「本登録」、問題あれば「差し戻し」</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">6</div>
+        <div class="scenario-content">
+          <div class="scenario-action">本登録完了 <span class="scenario-actor-tag system">システム</span></div>
+          <div class="scenario-detail">LINE通知でお知らせ。全機能が利用可能に</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="scenario-card">
+    <div class="scenario-header green">
+      <span>🔍</span> 仕事を探す（B社の視点）
+    </div>
+    <div class="scenario-body">
+      <div class="scenario-step">
+        <div class="scenario-num">1</div>
+        <div class="scenario-content">
+          <div class="scenario-action">受注意欲を設定 <span class="scenario-actor-tag user">B社</span></div>
+          <div class="scenario-detail">「今すぐ欲しい」「少し先で欲しい」「タイミング合えば」</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">2</div>
+        <div class="scenario-content">
+          <div class="scenario-action">LINE通知を受け取る <span class="scenario-actor-tag system">システム</span></div>
+          <div class="scenario-detail">条件に合う新着案件があると自動通知</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">3</div>
+        <div class="scenario-content">
+          <div class="scenario-action">案件を検索 <span class="scenario-actor-tag user">B社</span></div>
+          <div class="scenario-detail">職種・エリア・報酬・期間で絞り込み</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">4</div>
+        <div class="scenario-content">
+          <div class="scenario-action">案件の詳細を確認 <span class="scenario-actor-tag user">B社</span></div>
+          <div class="scenario-detail">作業内容・必要資格・A社の評価を確認</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">5</div>
+        <div class="scenario-content">
+          <div class="scenario-action">応募する <span class="scenario-actor-tag user">B社</span></div>
+          <div class="scenario-detail">対応可能なスタッフ（自社社員）を選択して応募</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">6</div>
+        <div class="scenario-content">
+          <div class="scenario-action">結果を待つ <span class="scenario-actor-tag user">B社</span></div>
+          <div class="scenario-detail">承認されればLINE通知 → チャットで詳細調整</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="scenario-card">
+    <div class="scenario-header orange">
+      <span>📋</span> 人を探す（A社の視点）
+    </div>
+    <div class="scenario-body">
+      <div class="scenario-step">
+        <div class="scenario-num">1</div>
+        <div class="scenario-content">
+          <div class="scenario-action">案件を作成 <span class="scenario-actor-tag user">A社</span></div>
+          <div class="scenario-detail">作業内容・場所・期間・報酬・必要資格を入力</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">2</div>
+        <div class="scenario-content">
+          <div class="scenario-action">運営が承認 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">内容確認後、公開される</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">3</div>
+        <div class="scenario-content">
+          <div class="scenario-action">応募を受け取る <span class="scenario-actor-tag system">システム</span></div>
+          <div class="scenario-detail">LINE通知で「新規応募がありました」</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">4</div>
+        <div class="scenario-content">
+          <div class="scenario-action">応募者を比較 <span class="scenario-actor-tag user">A社</span></div>
+          <div class="scenario-detail">B社の施工実績・資格・評価を確認</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">5</div>
+        <div class="scenario-content">
+          <div class="scenario-action">承認 or 見送り <span class="scenario-actor-tag user">A社</span></div>
+          <div class="scenario-detail">良さそうなら「承認」→ マッチング成立</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">6</div>
+        <div class="scenario-content">
+          <div class="scenario-action">チャットで調整 <span class="scenario-actor-tag user">A社</span></div>
+          <div class="scenario-detail">日程・集合場所・持ち物など詳細を確認</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="scenario-card">
+    <div class="scenario-header purple">
+      <span>👨‍💼</span> 運営の日常業務
+    </div>
+    <div class="scenario-body">
+      <div class="scenario-step">
+        <div class="scenario-num">1</div>
+        <div class="scenario-content">
+          <div class="scenario-action">管理画面にログイン <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">仮登録企業・審査中案件の一覧を確認</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">2</div>
+        <div class="scenario-content">
+          <div class="scenario-action">企業を審査 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">企業情報を確認 → 承認 or 差し戻し（理由を記載）</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">3</div>
+        <div class="scenario-content">
+          <div class="scenario-action">案件を審査 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">不適切な内容がないか確認 → 承認 or 差し戻し</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">4</div>
+        <div class="scenario-content">
+          <div class="scenario-action">求人掲載を審査 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">求人情報を確認 → 承認で外部サイトにも連携</div>
+        </div>
+      </div>
+      <div class="scenario-step">
+        <div class="scenario-num">5</div>
+        <div class="scenario-content">
+          <div class="scenario-action">問題対応 <span class="scenario-actor-tag admin">運営</span></div>
+          <div class="scenario-detail">通報があれば確認、悪質な企業は「停止」</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== SCREEN EXAMPLES ===== -->
+<div class="screens-section">
+  <h2 class="section-title">画面イメージ</h2>
+
+  <div class="screen-row">
+    <div class="screen-card">
+      <div class="screen-header">
+        <div class="dots">
+          <div class="dot red"></div>
+          <div class="dot yellow"></div>
+          <div class="dot green"></div>
+        </div>
+        企業管理画面（A社）
+      </div>
+      <div class="screen-body">
+        <div class="screen-title">🏗️ 田中建設</div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--blue-light)">📋</div>
+          <div>投稿した案件</div>
+          <span class="screen-badge active">3件 公開中</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--orange-light)">🙋</div>
+          <div>応募一覧</div>
+          <span class="screen-badge count">5件 未確認</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--green-light)">🤝</div>
+          <div>マッチング済み</div>
+          <span class="screen-badge active">2件</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--purple-light)">💬</div>
+          <div>メッセージ</div>
+          <span class="screen-badge count">3件 未読</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-card">
+      <div class="screen-header">
+        <div class="dots">
+          <div class="dot red"></div>
+          <div class="dot yellow"></div>
+          <div class="dot green"></div>
+        </div>
+        案件検索画面（B社）
+      </div>
+      <div class="screen-body">
+        <div class="screen-title">🔍 案件を探す</div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--orange-light)">⚡</div>
+          <div>
+            <div style="font-weight:600;">電気工事 / 東京都</div>
+            <div style="font-size:.75rem;color:var(--muted);">3/20〜3/25 / 日当18,000円</div>
+          </div>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--blue-light)">🔧</div>
+          <div>
+            <div style="font-weight:600;">配管工事 / 神奈川県</div>
+            <div style="font-size:.75rem;color:var(--muted);">4/1〜4/10 / 日当20,000円</div>
+          </div>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--green-light)">🏗️</div>
+          <div>
+            <div style="font-weight:600;">足場組立 / 埼玉県</div>
+            <div style="font-size:.75rem;color:var(--muted);">3/25〜3/30 / 日当22,000円</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-card">
+      <div class="screen-header">
+        <div class="dots">
+          <div class="dot red"></div>
+          <div class="dot yellow"></div>
+          <div class="dot green"></div>
+        </div>
+        運営管理画面
+      </div>
+      <div class="screen-body">
+        <div class="screen-title">👨‍💼 ダッシュボード</div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--orange-light)">🏢</div>
+          <div>仮登録企業</div>
+          <span class="screen-badge pending">8件 審査待ち</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--orange-light)">📋</div>
+          <div>審査中の案件</div>
+          <span class="screen-badge pending">12件 審査待ち</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--orange-light)">📝</div>
+          <div>審査中の求人</div>
+          <span class="screen-badge pending">3件 審査待ち</span>
+        </div>
+        <div class="screen-item">
+          <div class="screen-item-icon" style="background:var(--green-light)">✅</div>
+          <div>本登録企業</div>
+          <span class="screen-badge active">156社</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DATA RELATIONSHIPS ===== -->
+<div class="data-flow">
+  <div class="flow-title"><span class="emoji">🗄️</span> データの関係性</div>
+  <p class="flow-desc">システム内でデータがどう繋がっているか</p>
+
+  <div class="data-flow-diagram">
+    <div class="data-entity">
+      <div class="data-entity-box user">
+        <span style="font-size:1.5rem;">👤</span>
+        <span>ユーザー</span>
+      </div>
+      <div class="data-entity-label">社員（複数可）</div>
+    </div>
+
+    <div class="data-connector">⟷</div>
+
+    <div class="data-entity">
+      <div class="data-entity-box company">
+        <span style="font-size:1.5rem;">🏢</span>
+        <span>企業</span>
+      </div>
+      <div class="data-entity-label">1つの企業に所属</div>
+    </div>
+
+    <div class="data-connector">→</div>
+
+    <div class="data-entity">
+      <div class="data-entity-box project">
+        <span style="font-size:1.5rem;">📋</span>
+        <span>案件</span>
+      </div>
+      <div class="data-entity-label">企業が投稿</div>
+    </div>
+
+    <div class="data-connector">⟷</div>
+
+    <div class="data-entity">
+      <div class="data-entity-box match">
+        <span style="font-size:1.5rem;">🤝</span>
+        <span>マッチング</span>
+      </div>
+      <div class="data-entity-label">企業間で成立</div>
+    </div>
+
+    <div class="data-connector">→</div>
+
+    <div class="data-entity">
+      <div class="data-entity-box chat">
+        <span style="font-size:1.5rem;">💬</span>
+        <span>チャット</span>
+      </div>
+      <div class="data-entity-label">自動で作成</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== KEY POINTS ===== -->
+<h2 class="section-title">ポイント整理</h2>
+
+<div class="flow-container">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;">
+    <div>
+      <h4 style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><span style="font-size:1.2rem;">🔑</span> 発注者/受注者の区別なし</h4>
+      <p style="font-size:.9rem;color:var(--slate);">全ての企業が「案件を投稿」も「案件に応募」もできる。今月は人を出す側、来月は人を借りる側、という柔軟な使い方が可能。</p>
+    </div>
+    <div>
+      <h4 style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><span style="font-size:1.2rem;">✅</span> 運営による承認制</h4>
+      <p style="font-size:.9rem;color:var(--slate);">企業登録・案件投稿・求人掲載は全て運営が審査。悪質な業者や不適切な案件を排除し、プラットフォームの信頼性を維持。</p>
+    </div>
+    <div>
+      <h4 style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><span style="font-size:1.2rem;">🔔</span> LINEでつながる</h4>
+      <p style="font-size:.9rem;color:var(--slate);">新着案件・応募・マッチング成立・メッセージ、全てLINEに通知。現場仕事で忙しくても見逃さない。</p>
+    </div>
+    <div>
+      <h4 style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><span style="font-size:1.2rem;">⭐</span> 信頼の見える化</h4>
+      <p style="font-size:.9rem;color:var(--slate);">本人確認バッジ・NO反社バッジ・評価スコア・紹介バッジで、初めての相手でも信頼度がわかる。</p>
+    </div>
+  </div>
+</div>
+
+</div>
+
+</body>
+</html>

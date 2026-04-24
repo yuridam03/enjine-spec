@@ -1,0 +1,252 @@
+### 公開中の案件・求人を修正可能にして再審査フローへ戻す
+- **背景/目的**:
+  - 現状の `src/app/api/projects/[id]/route.ts` と `src/app/api/job-postings/[id]/route.ts` の `PATCH` は `draft / rejected` のみ編集を許可し、`published` では `400` と「この案件は編集できません」「この求人は編集できません」を返している。
+  - 取引先要望として、公開中の案件・求人も企業側で修正し、その保存を起点に既存の `under_review` 審査フローへ戻せるようにしたい。
+  - 企業側の編集 UX、管理画面の審査中タブ、公開サイト、求人ボックス/スタンバイ feed、既存応募・マッチング・チャットの整合を崩さずに導入する。
+- **非ゴール**:
+  - 新しい審査ステータスや revision テーブルを追加すること
+  - `draft` / `rejected` の既存投稿フロー全体を作り直すこと
+  - `closed` を再編集可能にすること
+  - 求人 feed の XML 仕様や公開ページの見た目を全面刷新すること
+  - 既存チャット/応募/発注書の業務ルール自体を変更すること
+  - 公開中レコードの添付ファイル・求人画像差し替えを今回の再審査フローに載せること
+- **関連する過去plan**:
+  - [2026-03-13_task15-project-crud-api.md](./2026-03-13_task15-project-crud-api.md)
+  - [2026-03-13_task26-project-review.md](./2026-03-13_task26-project-review.md)
+  - [2026-03-14_job-posting-1_api-backend.md](./2026-03-14_job-posting-1_api-backend.md)
+  - [2026-03-14_task33-job-review-admin-1_backend.md](./2026-03-14_task33-job-review-admin-1_backend.md)
+  - [2026-03-14_task33-job-review-admin-2_frontend.md](./2026-03-14_task33-job-review-admin-2_frontend.md)
+  - [2026-04-06_company-profile-revision-review-flow.md](./2026-04-06_company-profile-revision-review-flow.md)
+- **前提条件・制約**:
+  - `projects` には `published_at` が存在せず、公開一覧や公開詳細は主に `status = 'published'` と `created_at` を基準にしている。
+  - `job_postings` には `published_at` があり、`src/app/api/admin/job-postings/[id]/approve/route.ts` は承認時に毎回 `published_at = now()` を入れている。
+  - `projects` / `job_postings` には `updated_at` trigger があるため、status 更新や添付/画像変更を含む write は review queue timestamp 候補として `updated_at` を利用できる。
+  - 公開系は既に `status = 'published'` を前提にしている箇所が多い。
+    - 案件: `src/lib/public/project-list.ts`, `src/lib/public/project.ts`, `src/app/api/projects/search/route.ts`, `src/app/projects/[id]/page.tsx`
+    - 求人: `src/lib/public/job-posting.ts`, `src/lib/feed/kyujinbox.ts`, `src/app/feed/stanby.xml/route.ts`
+  - 管理画面の案件・求人一覧は既に `under_review` を初期タブにしており、`src/app/admin/projects/page.tsx` と `src/app/admin/job-postings/page.tsx` 自体は変更不要見込み。主な確認対象は `src/lib/admin/projects/list.ts` / `src/lib/admin/job-postings/list.ts` と admin review route。
+  - 企業側の詳細/編集 UI は現在 `published` 編集を想定していない。
+    - `src/components/projects/ProjectDetail.tsx` は `published` 時に「応募管理」「締切にする」だけを表示し、編集導線がない
+    - `src/components/job-postings/JobPostingDetail.tsx` は `canEdit = draft || rejected`
+    - `src/components/projects/ProjectForm.tsx` / `src/components/job-postings/JobPostingForm.tsx` は edit mode でも `下書き保存` と `審査に提出` の二段階前提で、`PATCH` 後に `/submit` へ進む実装になっている
+    - `src/components/projects/ProjectForm.tsx` / `src/components/job-postings/JobPostingForm.tsx` の serializer は空値を基本的に payload へ載せないため、optional 項目の削除や no-op 判定の基準を Plan で固定しておく必要がある
+  - asset 変更は別 route を通る。
+    - 案件添付: `src/app/api/projects/[id]/attachments/route.ts`
+    - 求人画像: `src/app/api/job-postings/[id]/photos/route.ts`
+    - どちらも現状は `published` でも即時反映でき、`under_review` へ戻す処理がない
+  - 既存応募・チャット系は project status で一律停止していない。
+    - 新規応募は `src/app/api/applications/route.ts` で `project.status === 'published'` 必須
+    - 既存応募一覧/詳細、承認済み応募一覧、チャットルーム参照は owner / participant 判定中心で、project status を直接見ていない
+- **設計方針**:
+  - 状態遷移は次で固定する。
+    - 案件: `published --PATCH(実差分あり)--> under_review --admin approve--> published`
+    - 求人: `published --PATCH(実差分あり)--> under_review --admin approve--> published`
+    - 共通: `published --PATCH(実差分なし)--> published` とし、変更なし保存で誤って非公開化しない
+    - 既存 `rejected --PATCH--> draft --submit--> under_review` は維持する
+  - `PATCH` は `published` も許可するが、`published` からの保存時は「単に編集可能にする」のではなく「差分があれば即 `under_review` に戻す」動作にする。`/submit` を追加で踏ませない。
+  - `published` 編集で `under_review` へ戻す前には、`/submit` が現在担っている完全性検証を server-side で再実行する。
+    - 案件は `/api/projects/[id]/submit` と同じ gate を route 内に重複実装せず、`src/lib/projects/validation.ts` か隣接 helper へ `validateProjectForReviewTransition` 相当を抽出して再利用する。`company.status === 'active'`、sentinel date reject、required string 非空確認、`validateCreateProjectInput(..., false)` を merged record に順番に適用し、`/submit` と published `PATCH` の判定ずれを防ぐ。
+    - 求人は `company.status === 'active'` と `validateSubmitJobPosting` 相当を merged record に適用するだけでなく、submit route が持つ admin 通知副作用も helper 経由で再利用し、`/submit` と published `PATCH` で validation / notification がずれないようにする。
+  - 差分判定は request payload の有無ではなく、正規化後の永続値で行う。trim 済み文字列、nullable 項目、配列、structured salary を比較対象に含め、`undefined` は「未変更」とする。この canonicalization は route ごとに散らさず、projects/job-postings ごとに 1 箇所の helper に寄せて、salary backfill も同じ helper で扱う。
+  - legacy structured salary の内部 backfill は user diff に数えない。salary field 未送信で `salary_type / salary_min_amount / salary_max_amount` を補完しても、それだけでは `published -> under_review` に落とさない。
+  - clear contract は field 単位で固定する。
+    - 案件: `requiredQualifications=[]`, `requiredExperienceYears=null` を clear token とし、それ以外の string/date/headcount は空文字や `null` で消さない
+    - 求人: `station / requirements / education / trialPeriod / businessContents / jobInformation = null`, `headcount = null`, salary range 不要時の `salaryMinAmount / salaryMaxAmount = null` を clear token とし、必須 string は空文字で消さない
+    - `attachments` / `image_urls` は今回の published edit 対象から外すため、clear token を定義しない
+  - form serializer は `initialData` 比較で clear token を出し分ける。編集前に値があった field をユーザーが空にした時だけ `null` / `[]` を payload に載せ、もともと空だった optional field を空のまま送る場合は omission して no-op 扱いを維持する。
+  - `published` 由来 edit ではフォーム/詳細 UI を専用分岐させる。企業側には `保存して再審査へ` 相当の単一アクションを見せ、既存の `下書き保存` / `審査に提出` 2 ボタンのまま流用しない。
+  - `published` 編集の単一 CTA は 3 結果を持つ前提で UI/response contract を固定する。
+    - 成功時 200 は `{ project|jobPosting, editResult }` を返し、UI は `status` ではなく `editResult` で遷移/トーストを分岐する
+    - 実差分あり + merged record valid: `editResult='resubmitted'` とし、refresh 後に `under_review` 表示へ遷移し、求人のみ admin 通知を送る
+    - 実差分なし: `editResult='noop'` とし、DB write 自体を行わず `updated_at` を変えないまま `published` を維持し、`変更はありません` 相当の情報表示に留め、admin 通知は送らない
+    - 実差分ありだが merged record invalid / out-of-scope field を含む: `{ error, errorCode }` を返して `published` を維持し、edit 画面にエラーを表示する
+    - `errorCode` は最低でも `VALIDATION_FAILED`, `PUBLISHED_ASSET_EDIT_UNSUPPORTED`, `LEGACY_ASSET_REQUIRED`, `STATUS_CHANGED` を固定し、client 側の分岐条件を増やしすぎない
+    - `STATUS_CHANGED` は fetch 後に別操作で status が変わり、optimistic-lock update が 0 row になった stale write のみを指す。HTTP status は `409` に固定し、generic 500 に戻さない
+  - `job_postings.published_at` は `under_review` 遷移時も保持する。可視性は `status` で既に制御できているため、`null` へ落とさず「最後に承認済みだった公開日時」として残す。
+  - 求人の再承認では `published_at = existing.published_at ?? now()` に切り替え、初回公開のみ新規 timestamp を発行する。再審査戻しでは元の公開日時を維持し、公開一覧や外部 feed が意図せず再掲扱いになるのを避ける。
+  - 案件側は `published_at` 列がないため追加しない。公開/非公開は既存どおり `status` と `created_at` ベースで扱う。
+  - 添付・画像の公開中編集は今回のスコープから外し、本文編集と混在させない。`published` 編集画面では upload widget を非表示または read-only にし、`src/app/api/projects/[id]/attachments/route.ts` / `src/app/api/job-postings/[id]/photos/route.ts` も `published` に対しては 400 を返して bypass を防ぐ。これにより本文 PATCH と asset 即時 API の競合を避ける。
+  - さらに求人の JSON `PATCH` でも `published` 時の `imageUrls` は受け付けない。payload に含まれていた場合は `400` を返し、asset bypass を防ぐ。
+  - 既存応募・マッチング・チャットの扱いは次で固定する。
+    - 新規応募は `under_review` 化で自動停止する
+    - 既存応募、承認済み応募からの発注書候補、チャットルームは継続利用とする
+    - そのため `published` から `under_review` に戻った案件でも、企業側 UI から既存応募管理へ到達できる導線を残す
+  - 管理画面の審査中タブは既存の `under_review` 一覧に統合する。新しいタブや種別追加は行わない。
+  - ただし `under_review` キューの並び順は `created_at` のままにしない。初回提出と再審査戻しを同じ FIFO で扱うため、案件・求人とも `under_review` タブの order、cursor filter、`nextCursor` 生成の全てを `updated_at ASC, id ASC` 基準へ切り替え、review request 時刻で整列する。
+  - 画像 0 枚など out-of-scope asset 問題を抱えた legacy published 求人は、今回のフローでは再審査に戻せない。本文 save 時は `400` を返し、edit 画面に「公開中画像の差し替えは未対応のため、この求人は今回のフローでは再審査へ戻せません」と分かる blocking error を表示する。
+  - 求人側は `src/app/api/job-postings/[id]/submit/route.ts` の admin 通知副作用が `published` 再審査でも抜けないよう、`PATCH` 側でも「公開中から審査戻しした時だけ」同等通知を再利用する。案件側は現状 submit 時の admin 通知がないため、新規通知追加は今回のスコープに入れない。
+- **影響範囲**:
+  - 直接変更対象:
+    - `src/app/api/projects/[id]/route.ts`
+    - `src/app/api/projects/[id]/submit/route.ts`
+    - `src/app/api/projects/[id]/attachments/route.ts`
+    - `src/app/api/job-postings/[id]/route.ts`
+    - `src/app/api/job-postings/[id]/submit/route.ts`
+    - `src/app/api/job-postings/[id]/photos/route.ts`
+    - `src/app/api/admin/job-postings/[id]/approve/route.ts`
+    - `src/lib/admin/projects/list.ts`
+    - `src/lib/admin/job-postings/list.ts`
+    - `src/lib/projects/validation.ts`
+    - `src/lib/job-postings/validation.ts`
+    - `src/lib/job-postings/notifications.ts`
+    - `src/components/projects/ProjectAttachmentUpload.tsx`
+    - `src/components/projects/ProjectDetail.tsx`
+    - `src/components/projects/ProjectForm.tsx`
+    - `src/components/job-postings/JobPostingImageUpload.tsx`
+    - `src/components/job-postings/JobPostingDetail.tsx`
+    - `src/components/job-postings/JobPostingForm.tsx`
+  - 変更の有無を確認する対象:
+    - `src/app/admin/projects/page.tsx`
+    - `src/app/admin/job-postings/page.tsx`
+    - `src/lib/admin/projects/list.ts`
+    - `src/lib/admin/job-postings/list.ts`
+    - `src/app/feed/kyujinbox.xml/route.ts`
+    - `src/app/feed/stanby.xml/route.ts`
+    - `src/app/projects/page.tsx`
+    - `src/app/projects/search/page.tsx`
+    - `src/app/projects/[id]/page.tsx`
+    - `src/app/jobs/page.tsx`
+    - `src/app/jobs/[id]/page.tsx`
+    - `src/lib/public/project-list.ts`
+    - `src/lib/public/project.ts`
+    - `src/lib/public/job-posting.ts`
+    - `src/lib/feed/kyujinbox.ts`
+  - 下流影響の確認対象:
+    - `src/app/api/applications/route.ts`
+    - `src/app/api/applications/approved/route.ts`
+    - `src/app/api/applications/[id]/route.ts`
+    - `src/app/projects/[id]/applications/page.tsx`
+    - `src/app/api/projects/[id]/applications/route.ts`
+    - `src/app/api/chat-rooms/[id]/route.ts`
+- **実装ステップ**:
+  - 1. 公開中 edit の server contract を定義し、`PATCH` / asset route 共通の判定を入れる。
+    - `published` 編集前に「更新後の完全な record」を組み立て、`/submit` 相当の完全性検証を通す
+    - project は submit eligibility を shared helper 化して `/api/projects/[id]/submit` と published `PATCH` の両方から呼ぶ。job posting も submit validation / admin notification を helper 単位で再利用し、route ごとの判定 drift を防ぐ
+    - `/submit` routes 自体も新 helper 呼び出しへ置き換え、published 再審査だけでなく既存 `draft -> submit` でも同じ validation / notification 契約を使う
+    - `company.status === 'active'` は `published -> under_review` と `draft -> under_review` 判定にだけ適用し、project/job posting の `draft/rejected` 単純保存で既存 edit 権限を狭めない
+    - 差分判定は normalized persisted value 基準に固定し、trim / nullable / 配列 / structured salary の扱いを明文化する。salary canonicalization/backfill もこの helper に寄せる
+    - clear token を field 単位で固定し、form serializer は `initialData` 比較で `null` / `[]` を出す時だけ payload へ載せる契約にする
+    - success 時は `{ project|jobPosting, editResult }`、failure 時は `{ error, errorCode }` を返す response contract を先に固定する
+    - 添付・画像は published edit の対象外とし、本文変更と asset 即時 API を同一セッションで混在させない前提を固定する。asset route も `400 + { error, errorCode: 'PUBLISHED_ASSET_EDIT_UNSUPPORTED' }` を返す
+  - 2. `projects` / `job_postings` の write route を拡張する。
+    - 既存 route の close/status-only 特殊分岐を壊さないよう、published content edit 判定は close 分岐より前で切り出し、通常 edit 分岐と明確に分離する
+    - `published` を編集許可対象へ加える
+    - 更新対象フィールドの実差分判定を入れ、差分ありの `published` 保存だけ `under_review` へ落とす
+    - 差分なしなら DB write を行わず `status` と `updated_at` を維持したまま `editResult='noop'` の 200 を返す
+    - optimistic-lock miss で update 件数が 0 になった stale write は `409 + { error, errorCode: 'STATUS_CHANGED' }` を返し、generic 500 にしない
+    - `src/app/api/projects/[id]/attachments/route.ts` と `src/app/api/job-postings/[id]/photos/route.ts` は、`published` への upload/delete を reject し、status / published_at / storage object / RPC 実行有無を変えない
+    - `src/app/api/job-postings/[id]/route.ts` は `published` 時の `imageUrls` を reject し、JSON PATCH からの asset bypass を防ぐ。本文差分との混在 request も atomic に 400 reject し、partial update を許さない
+    - 求人画像 route の既存 RPC (`append/remove_job_posting_image`) と migration は lock / 件数保証を維持し、published block 追加だけで済ませる
+    - 求人側は `published` 再審査時に admin 通知を submit route 相当で再利用する
+    - `published -> under_review` の成功/失敗は rollback 用に構造化ログへ残し、entity type / id / previous status / next status / editResult / errorCode / published_at snapshot を観測できるようにする
+  - 3. 案件の企業側 UI を `published` 再審査フローへ対応させる。
+    - `ProjectDetail` に `published` 編集導線を追加する
+    - `ProjectForm` は `initialData.status === 'published'` の時だけ CTA / success copy / no-op copy / submit 分岐を変え、`PATCH` 単独で完結させる
+    - serializer は `initialData` と比較して optional field を空にした時だけ clear token を送る
+    - `ProjectForm` 全体で `401` だけ login redirect を維持し、business-rule `400/403/409` は edit mode 共通で inline error として扱う。published edit だけ特例分岐を増やさない
+    - `ProjectAttachmentUpload` は published edit 中に操作できないよう UI を止め、非対応 copy を表示する
+    - `published -> under_review` 後も既存応募へ到達できるよう、案件詳細の `応募管理` 導線を維持する
+  - 4. 求人の企業側 UI を `published` 再審査フローへ対応させる。
+    - `JobPostingDetail` の `canEdit` と action copy を `published` まで拡張する
+    - `JobPostingForm` でも `published` edit 専用の single-action submit と no-op handling に切り替える
+    - serializer は `initialData` と比較して optional field を空にした時だけ clear token を送る
+    - `JobPostingForm` 全体で `401` だけ login redirect を維持し、business-rule `400/403/409` は edit mode 共通で inline error として扱う。published edit だけ特例分岐を増やさない
+    - `JobPostingImageUpload` は published edit 中に操作できないよう UI を止め、非対応 copy を表示する
+    - 保存後に `under_review` バナーへ遷移しても既存画像表示や公開日表示が破綻しない前提で整える
+  - 5. admin review / publish semantics を整える。
+    - `under_review` 一覧と detail/reject/approve が、再審査に戻した案件・求人でもそのまま使えることを確認する
+    - `src/lib/admin/projects/list.ts` / `src/lib/admin/job-postings/list.ts` は `status=under_review` の時だけ `timestampColumn='updated_at'` を使い、order / cursor filter / `nextCursor` を `updated_at|id` 基準へ切り替える。他タブは `created_at` 基準を維持する
+    - 求人 approve は `published_at ?? now()` へ変更し、再公開時に元の公開日時を保持する
+    - 案件 approve は既存 route のまま `status: published` へ戻す
+  - 6. 公開面・下流業務・テストの整合を詰める。
+    - 公開案件一覧、案件検索、公開案件詳細、求人一覧、求人詳細、kyujinbox / stanby feed が引き続き `under_review` を非公開扱いにしていることを担保する
+    - 新規応募停止、既存応募/発注書候補/チャット継続の整合を確認し、`published` 編集起因の導線欠落だけ補う
+    - 既存 `projects` CRUD/integration・admin/unit・public/feed test を拡張する
+    - 求人の `PATCH` 編集系は専用 integration test が薄いため、新規 test 追加も含めてカバーする
+    - no-op published save / asset-only edit / legacy invalid record / optional 項目削除 / admin ordering を明示的に検証する
+- **リスクとロールバック**:
+  - リスク: 変更なし保存で `published -> under_review` になり、公開中案件/求人が意図せず消える。
+    - 対策: API で実差分判定を入れ、no-op 保存は status 不変にする。
+  - リスク: 再審査戻し後に案件詳細から `応募管理` 導線が消え、既存応募対応がしづらくなる。
+    - 対策: 案件詳細 UI の action 条件を見直し、`under_review` でも owner が応募管理へ行けるようにする。
+  - リスク: 求人再承認で `published_at` が更新され、公開一覧や feed が再掲載扱いになる。
+    - 対策: `published_at` は保持し、approve 時は `null` の時だけ新規採番する。
+  - リスク: 添付・画像だけの変更が別 route から即時公開反映され、review を迂回する。
+    - 対策: 今回は published asset 編集自体を UI/route の両方で明示的に block し、本文 edit と混在させない。
+  - リスク: 旧データや空値削除で submit 条件を満たさない record が `under_review` へ落ちる、または form が削除操作を送れない。
+    - 対策: `PATCH` / asset 変更前に merged record を submit 基準で検証し、serializer の empty/null contract も同時に定義する。
+  - リスク: JSON `PATCH` で `imageUrls` を直接送れば、asset block を迂回して published 求人の画像を書き換えられる。
+    - 対策: published job posting では `imageUrls` 自体を PATCH で reject し、route test でも固定する。
+  - リスク: legacy published 求人の内部 salary backfill だけで diff 扱いになり、何も変えていないのに `under_review` へ落ちる。
+    - 対策: canonical diff は user-visible field 変更だけを対象にし、internal salary backfill は no-op とみなす。
+  - ロールバック:
+    - `PATCH` の `published` 許可と企業側編集導線を戻せば、従来の `draft/rejected` 限定フローへ復帰できる。
+    - asset route の published block と upload widget の制限も同時に戻し、公開中 asset 編集を再び現状どおり許可する。
+    - 誤って `under_review` に落ちた公開求人は `published_at IS NOT NULL` を手掛かりに deploy window 内の `under_review` 行を抽出し、構造化ログの `editResult='resubmitted'` / `errorCode` / `published_at snapshot` を突き合わせて対象を特定し、admin approve または必要に応じて batch で `published` に戻す。
+    - 誤って `under_review` に落ちた公開案件は `published_at` がないため、deploy window の `updated_at` と構造化ログ / admin review queue を突き合わせて対象を洗い出し、admin approve を基本に戻す。
+    - 求人 `published_at` は保持方針のため、ロールバックしても公開日情報は失われない。
+- **テスト計画**:
+  - `src/__tests__/integration/projects/crud.test.ts`
+    - `published` 案件の差分あり `PATCH` が `under_review` へ遷移する
+    - `published` 案件の差分なし `PATCH` が `published` のまま残る
+    - no-op save では DB write が走らず `updated_at` も進まない
+    - `company.status !== 'active'` の `published` 案件 save は `403` で `published` 維持になる
+    - `rejected` 編集の既存 `PATCH -> draft` 挙動が壊れていない
+    - stale write は `409 + STATUS_CHANGED` になり、partial update が残らない
+    - `under_review` 化した案件には新規応募できない
+  - `src/__tests__/integration/projects/submit-api.test.ts` を新設する
+    - shared helper 化後も `draft -> submit -> under_review` の既存 validation を維持する
+    - `company.status !== 'active'` の submit は従来どおり `403` になる
+  - `src/__tests__/integration/projects/attachments-api.test.ts`
+    - `published` 案件の添付 upload/delete は `400` で block される
+    - `errorCode='PUBLISHED_ASSET_EDIT_UNSUPPORTED'` を返す
+    - block 時に storage upload/delete や DB 更新が一切走らない
+  - `src/__tests__/integration/job-postings/update-api.test.ts` を新設する
+    - `published` 求人の差分あり `PATCH` が `under_review` へ遷移する
+    - 差分なし `PATCH` では `published_at` を含め status が維持される
+    - no-op save では DB write が走らず `updated_at` も進まない
+    - direct JSON `PATCH` で `imageUrls` を送っても `published` では reject される
+    - `imageUrls` と本文差分の混在 request も atomic に reject され、partial update が起きない
+    - `published` 再審査時に admin 通知が再利用される
+    - submit 条件を満たさない merged record では `400` で `published` 維持になる
+    - `company.status !== 'active'` の `published` 求人 save は `403` で `published` 維持になる
+    - stale write は `409 + STATUS_CHANGED` になり、partial update が残らない
+    - legacy salary row の internal backfill だけでは `under_review` に落ちない
+  - `src/__tests__/integration/job-postings/submit-api.test.ts`
+    - shared helper 化後も `draft -> submit -> under_review` の既存 validation / admin notification を維持する
+  - `src/__tests__/integration/job-postings/photos-api.test.ts`
+    - `published` 求人の画像 upload/delete は `400` で block される
+    - `errorCode='PUBLISHED_ASSET_EDIT_UNSUPPORTED'` を返す
+    - block 時に storage upload/delete と `append/remove_job_posting_image` RPC が一切走らない
+  - admin test
+    - `src/__tests__/integration/admin/job-postings/review.test.ts`
+    - `src/__tests__/integration/admin/job-postings/list.test.ts`
+    - `src/__tests__/unit/admin/job-postings.test.ts`
+    - `src/__tests__/unit/admin/projects.test.ts`
+    - 再審査戻しした行が既存 `under_review` 一覧に載ること
+    - `under_review` 一覧の query が `updated_at` で order/filter され、`nextCursor` も `updated_at|id` ベースになること
+    - `published/rejected/all` タブは従来どおり `created_at` を使い続けること
+    - 求人 approve が既存 `published_at` を保持すること
+  - public/feed test
+    - `src/__tests__/unit/public/project-page.test.ts`
+    - `src/__tests__/unit/public/job-page.test.ts`
+    - `src/__tests__/unit/feed/kyujinbox-feed.test.ts`
+    - `src/__tests__/unit/feed/stanby-feed.test.ts`
+    - `under_review` が公開一覧・公開詳細・feed に出ないこと
+    - 再承認後も `published_at` 保持により `/jobs` 一覧と feed の並びが再掲扱いで変わらないこと
+  - component/unit test
+    - `src/__tests__/unit/components/projects/ProjectForm.test.tsx`
+    - `src/__tests__/unit/components/job-postings/JobPostingForm.test.tsx`
+    - `published` 編集時の single CTA 文言と submit 分岐
+    - `published` no-op 保存時は `published` のまま戻り、admin 通知もしないこと
+    - `published` の diff あり save が validation error なら edit 画面に留まり、`published` のままエラー表示されること
+    - `company.status !== 'active'` の `403` や asset 非対応 `400` でも login redirect せず inline error になること
+    - optional 項目を空にして削除する serializer/submit contract
+    - `initialData` と比較して clear token を出す時だけ `null` / `[]` を payload へ載せること
+    - published edit 中は attachment/image upload widget が read-only または非表示になること
+    - `src/__tests__/unit/projects/project-detail-page.test.tsx` で再審査戻し後も案件詳細から応募管理へ到達できること
+- **未決事項**:
+  - なし。今回の Plan では次を固定する。
+    - `published` 編集後は差分あり保存のみ `under_review`
+    - `job_postings.published_at` は保持し、再承認時に再発行しない
+    - 既存応募・承認済みマッチング・チャットルームは継続利用

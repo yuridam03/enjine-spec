@@ -1,0 +1,26 @@
+[Unit]
+Description=Enjine test environment Next.js runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=enjine_deployer
+Group=enjine_deployer
+WorkingDirectory=/var/www/enjine-test
+Environment=HOME=/home/enjine_deployer
+Environment=NVM_DIR=/home/enjine_deployer/.nvm
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=NPM_BIN=/usr/bin/npm
+Environment=PORT=3037
+ExecStartPre=/usr/bin/test -f /var/www/enjine-test/.env.production
+ExecStartPre=/usr/bin/test -f /var/www/enjine-test/.next/BUILD_ID
+ExecStart=/var/www/enjine-test/scripts/deploy/start-test-env.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+SyslogIdentifier=enjine-test
+
+[Install]
+WantedBy=multi-user.target

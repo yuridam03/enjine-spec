@@ -1,0 +1,66 @@
+### マッチング後チャットルームの入力欄表示不具合修正
+- **背景/目的**:
+  - 取引先（エンジョイワークス 林さん）から、マッチング成立後のチャットルーム `/messages/[chatRoomId]` でメッセージ入力欄が画面内に収まらず、添付ボタン・送信ボタンも左右で切れて見える不具合が報告された。
+  - 現状の `src/app/messages/[chatRoomId]/page.tsx` はルートコンテナを `h-screen` 固定にしており、`MessageThread` も `h-full` ベースのままなので、iOS Safari / Android Chrome でソフトウェアキーボード表示時に viewport 高さの再計算と下部 safe area を正しく吸収できていない。
+  - さらに `MessageInput` の composer 行は `flex items-end gap-2` のみで `min-w-0` や safe-area 横余白の考慮がなく、textarea の最小幅と左右ボタンの固定幅が競合すると、狭幅や participant drawer 併用時に横方向へはみ出してボタンが切れる余地がある。
+  - 本 task では、チャット入力欄がモバイル狭幅画面でも常に視認・操作できるように、viewport 高さ基準、safe-area-inset、flex スクロール責務を整理して再発を防ぐ。
+- **非ゴール**:
+  - メッセージ API、送信ロジック、Realtime 購読ロジックの変更
+  - デスクトップ向け UI の再設計や配色変更
+  - 参加者サイドバー自体の仕様変更
+  - JavaScript 依存のキーボード追従実装を前提にした大規模改修
+- **関連する過去plan**:
+  - [2026-03-13_task21-messaging.md](./2026-03-13_task21-messaging.md)
+  - [2026-03-27_task64_uiux-p1-layout-overflow-touch.md](./2026-03-27_task64_uiux-p1-layout-overflow-touch.md)
+  - [2026-04-04_chat-room-nav-link.md](./2026-04-04_chat-room-nav-link.md)
+- **前提条件・制約**:
+  - 対象は `src/app/messages/[chatRoomId]/page.tsx`、`src/components/messages/MessageThread.tsx`、`src/components/messages/MessageInput.tsx` を中心としたチャットルーム画面のレイアウト修正である。
+  - 修正方針は依頼内容どおり、`h-screen` 依存をやめて dynamic viewport height を採用し、`env(safe-area-inset-*)` と flex レイアウトの責務見直しで吸収する。
+  - 参加者パネルは `fixed inset-y-0 right-0` の overlay drawer と `showParticipants` 時の body overflow lock を使っているため、mobile overlay 開閉後も body 全体ではなく message column / participant sidebar 内で高さとスクロールを閉じる扱いを plan 内で固定する必要がある。
+  - `page.tsx` の loading/error state と `MessageThread.tsx` の loading state も同じ高さ契約に揃えないと route 内で viewport 挙動が分裂するため、今回の修正対象に含める。
+  - viewport overflow 固有の `lessons.md` 相当ドキュメントは現状ないため、今回の plan は現行コード、`task64-layout-overflow-touch.test.ts`、既存 safe-area 利用箇所を根拠に組み立てる。
+  - 既存の responsive 回帰テストは `src/__tests__/unit/responsive/task64-layout-overflow-touch.test.ts` に寄っているため、今回も static class inspection を最低限の自動回帰ラインとして維持する。`safe-area-inset-*` の表現は test から直接検知できる形で `page.tsx` / `MessageInput.tsx` 内へ残し、抽象化して文字列検査不能にしない。
+- **設計方針**:
+  - 画面最上位のチャットルーム shell は `h-screen` を fallback として残した上で `supports-[height:100dvh]:h-[100dvh]` を重ね、loading/error state を含めて同じ viewport 契約へ揃える。
+  - `page.tsx` の shell から message column、participant sidebar、`MessageThread` outer wrapper、scroll container までの全 flex 親に `min-h-0` / `overflow-hidden` を通し、message list と participant list だけが scroll owner になるよう DOM 単位で固定する。
+  - 参加者パネル開閉時の `document.body.style.overflow` 制御は維持し、`showParticipants && viewport < lg` の間だけ body lock を有効化し、`showParticipants` 変更時だけでなく `lg` breakpoint 跨ぎの cleanup でも必ず復帰させる。participants open -> keyboard open -> participants close 後も body scroll と message scroll の責務が正しく復帰することを acceptance 条件に含める。
+  - `MessageInput` は sticky/fixed に逃がすより先に、safe-area-aware な padding と shrink 制御で「通常フローのまま下端に居続ける」構成を優先する。
+  - テキストエリア、添付ボタン、送信ボタンは `safe-area-inset-left/right`、`min-w-0`、`flex-shrink-0` の責務を整理して狭幅でも横幅超過しないように見直し、ファイル添付プレビューが出ても composer 全体が viewport 外へはみ出しにくい構造にする。
+  - CSS/flex で解消できる範囲に留め、`visualViewport` 等の JS 追従は検証結果で必要性が出た場合のみ追加検討とする。
+- **影響範囲**:
+  - [src/app/messages/[chatRoomId]/page.tsx](../../src/app/messages/[chatRoomId]/page.tsx)
+  - [src/components/messages/MessageThread.tsx](../../src/components/messages/MessageThread.tsx)
+  - [src/components/messages/MessageInput.tsx](../../src/components/messages/MessageInput.tsx)
+  - [src/__tests__/unit/responsive/task64-layout-overflow-touch.test.ts](../../src/__tests__/unit/responsive/task64-layout-overflow-touch.test.ts)
+- **実装ステップ**:
+  1. `page.tsx` では通常表示の shell に `h-screen supports-[height:100dvh]:h-[100dvh]` を適用し、loading/error state のみ `min-h-screen supports-[height:100dvh]:min-h-[100dvh]` へ揃えたうえで、チャットルーム外枠、`relative flex flex-1 overflow-hidden` の message shell、その直下の message column、`currentUserId` 未解決時も残る thread wrapper、`lg:static` participant sidebar wrapper / inner container に `min-h-0` / `overflow-hidden` を通し、message list と participant list だけが scroll owner になるよう viewport 高さの責務を固定する。`currentUser` 取得は `isCurrentUserLoading` / `currentUserLoadError` を分離し、placeholder は loading 中だけ表示し、失敗時は inline error か route error を出して永続 loading にしない。body overflow lock は `showParticipants && viewport < lg` の間だけ有効にし、`showParticipants` 変更時と `lg` breakpoint 跨ぎの cleanup の両方で必ず復元する。
+  2. `MessageThread.tsx` の loading state と outer wrapper を `min-h-0` / `overflow-hidden` 前提へ揃え、message list だけが `overflow-y-auto` を持つ scroll owner になるよう明文化して調整する。
+  3. `MessageInput.tsx` に `safe-area-inset-bottom/left/right` を考慮した padding、form/composer root と textarea の `flex-shrink-0 min-w-0`、attach/send ボタンの `flex-shrink-0`、mobile textarea font-size 16px 以上、さらに 5 件添付時でも composer row が初期表示で残るよう preview tray の高さ上限を viewport 相対値と固定上限の組み合わせで制御し、少なくとも 1 行分の composer と attach/send が常に残る縦方向制約を追加する。これにより狭幅・複数行入力・添付プレビュー表示・`送信中...` 表示時でも横方向 overflow と iOS focus zoom を起こしにくい配置へ寄せる。
+  4. 既存の responsive unit test を拡張し、`page.tsx` に `supports-[height:100dvh]:h-[100dvh]` と loading/error 用 `supports-[height:100dvh]:min-h-[100dvh]` が残っていること、participant sidebar wrapper / inner container に `min-h-0` / `overflow-hidden` / `overflow-y-auto` の scroll-owner 契約があること、`MessageThread.tsx` の `overflow-y-auto` が message list の 1 箇所だけで outer wrapper に `min-h-0 overflow-hidden` があること、`MessageInput.tsx` に `safe-area-inset-left/right/bottom` と composer row / textarea の `min-w-0`・button の `flex-shrink-0`・preview tray 制約があることを exact string と件数の両方で検知できるようにする。
+  5. 実機相当 viewport の手動確認手順を実施し、DevTools の network throttling で `/api/users/me` を遅延させた状態、送信 API を遅らせて `送信中...` を維持した状態、participants open/close、5件添付 preview、複数行入力の各組み合わせでも attach/send が tap 可能で、composer row が最下段に残り、message list 側のみがスクロールし、participants open -> keyboard open -> participants close 後や mobile から `lg` へ跨いだ後も body scroll / message scroll が正常復帰することを確認する。
+- **リスクとロールバック**:
+  - リスク: `100dvh` 化で desktop や一部ブラウザの高さ計算が変わり、参加者パネルやヘッダーとの境界で別の overflow が出る。
+    - 対策: root shell と thread の役割を分けて変更し、participant drawer 開閉あり/なしの両方を確認する。
+  - リスク: composer の padding 増加で message list の表示領域が減り、長いスレッドでスクロール体験が悪化する。
+    - 対策: safe-area 分は `env(..., 0px)` で最小化し、通常時の余白は現行に近い値から始める。
+  - ロールバック: 変更は `page.tsx`、`MessageThread.tsx`、`MessageInput.tsx`、responsive test の 4 ファイルに閉じるため、対象コミットの class/layout 差分を revert すれば元の状態へ戻せる。DB migration、API rollback、feature flag 操作は不要。
+- **テスト計画**:
+  - `npm run test -- src/__tests__/unit/responsive/task64-layout-overflow-touch.test.ts` でチャットルームの viewport fallback / safe-area / min-height / composer shrink 条件の静的回帰を検知できること。
+  - `npx eslint 'src/app/messages/[chatRoomId]/page.tsx' 'src/components/messages/MessageThread.tsx' 'src/components/messages/MessageInput.tsx' 'src/__tests__/unit/responsive/task64-layout-overflow-touch.test.ts'`
+  - `npm run type-check` は現状 repo-wide 実行しかないため、この task の最低ラインには含めず、必要なら実装 run で別承認前提の追加検証として扱う。
+  - 手動確認:
+    - `/messages/[chatRoomId]` をモバイル狭幅 viewport で開き、初期表示時に入力欄が画面内に収まること
+    - DevTools の network throttling で `/api/users/me` を遅延させても、永続 loading ではなく loading 中だけ placeholder が出ること
+    - `currentUserId` が未解決で thread がまだ描画されない瞬間でも blank gap を作らず、中央 loading placeholder だけが表示されること
+    - iOS Safari でキーボード表示中も textarea と送信ボタンが見え、focus zoom が発生しないこと
+    - Android Chrome でキーボード表示中も composer が下端へ残り、message list 側のみスクロールすること
+    - 5件添付プレビューが複数行に折り返しても composer row の 1 行目と送信導線が残り、横スクロールが発生しないこと
+    - 5件添付プレビューと複数行 textarea が同時に出ても composer 自体が圧縮されず、preview tray だけが上限内で収まること
+    - `送信中...` の disabled state でも送信ボタン幅が広がりすぎず、attach/send と textarea が共存すること
+    - キーボード表示後に参加者パネルを開閉してもチャット本体の高さが崩れず、入力欄が再び画面外へ逃げないこと
+    - participants open -> keyboard open -> participants close 後も `document.body.style.overflow` が復帰し、body scroll / message scroll が正常な責務へ戻ること
+    - mobile で participants を開いたまま回転または viewport resize で `lg` を跨いでも body scroll lock が残留しないこと
+    - desktop 幅で participants を開いた状態でも participant list 自身だけが縦スクロールし、message list と scroll owner が競合しないこと
+    - デスクトップ狭幅または drawer 併用時にも添付ボタン・送信ボタンが左右で切れず、横スクロールが発生しないこと
+- **未決事項**:
+  - CSS/flex 修正後も、上記の手動確認条件で「ソフトウェアキーボード表示中のみ attach/send が再現性をもって tap 不可になる」場合は、この task 内で `visualViewport` 対応へ拡張せず follow-up task を新規作成して切り出す。

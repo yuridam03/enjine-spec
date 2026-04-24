@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+usage() {
+  printf '%s\n' \
+    'usage: acpctl <command> [args...]' \
+    '' \
+    'Thin CLI entrypoint for ACP support scripts.' \
+    '' \
+    'commands:' \
+    '  help                     Show this help.' \
+    '  list                     List commands and their targets.' \
+    '  find-plans               Alias of find_relevant_plans.py' \
+    '  review                   Alias of run_codex_review.sh' \
+    '  notion-query             Alias of notion_query.py' \
+    '  notion-update            Alias of notion_update.py' \
+    '  sheets-status            Check spreadsheet integration config and key state.' \
+    '  verification-sheets      Rebuild client-facing verification checklist sheets.' \
+    '  discord-export           Export Discord channel history via configured OpenClaw token.' \
+    '  discord-checklist-gap    Compare exported client messages against 検証チェックリスト.' \
+    '  work-log                 Alias of scripts/log-work.js' \
+    '  work-log-draft           Auto-generate and optionally append a 作業ログ row from plan execution context.' \
+    '  build-log                Alias of scripts/build-log.js' \
+    '  daily-report-draft       Draft a richer 日報 entry from git commits and Notion.' \
+    '  rebuild-daily-report     Rebuild 日報 rows from row 2 onward.' \
+    '  rebuild-milestone       Rebuild マイルストーン rows from row 2 onward.' \
+    '  legacy-validate-core    Validate legacy core migration with known-issue auto-fix summary.' \
+    '  legacy-import-core      Import legacy core data with known-issue auto-fix and abort-on-remaining-issues.' \
+    '  daily-report             Append a row to the 日報 sheet.' \
+    '  milestone                Append a row to the マイルストーン sheet.' \
+    '  schedule-task            Append a row to the 実工程表 sheet.' \
+    '  estimate                 Append a row to the 見積もり sheet.' \
+    '  fix-request              Append a row to the 修正依頼 sheet.' \
+    '  qa-entry                 Append a row to the 質問・確定事項 sheet.' \
+    '  knowledge-log            Append a row to the ログ・ナレッジ sheet.' \
+    '  audit-plans              Alias of audit_plan_paths.py' \
+    '  env-status               Show which layer resolves ACP env vars.' \
+    '  company-audit           Entry point for company structured audit / triage / suite scripts.' \
+    '  test-env-runtime        Runtime help / verify / handoff for enjine-test systemd ops.' \
+    '  reset-codex              Alias of reset_codex_acp_sessions.py' \
+    '  runtime-status           Alias of codex_acp_runtime_status.py' \
+    '  cleanup-orphans          Alias of cleanup_orphan_codex_acp.py' \
+    '  progress                 Alias of progress_watchdog.py' \
+    '  run-id                   Alias of run_identity.py' \
+    '  webhook-queue            Alias of webhook_completion_queue.py' \
+    '  webhook-notify           Legacy/manual alias of webhook_notify.sh' \
+    '' \
+    'examples:' \
+    '  scripts/acp/acpctl find-plans --task-text "44-1 Sentry SDK導入"' \
+    '  scripts/acp/acpctl review code-reviewer advisory --check "npm run type-check" -- src/lib/foo.ts' \
+    '  scripts/acp/acpctl notion-query task-list --status "Plan未作成"' \
+    '  scripts/acp/acpctl sheets-status --strict' \
+    '  scripts/acp/acpctl verification-sheets' \
+    '  scripts/acp/acpctl discord-export --channel-id 1489214706588844135 --account gin --limit 500 --since 2026-04-01T00:00:00Z' \
+    '  scripts/acp/acpctl discord-checklist-gap --export-dir tmp/discord-channel-exports/1489214706588844135' \
+    '  scripts/acp/acpctl work-log-draft --page-id <PAGE_ID> --plan-path docs/plans/... --json' \
+    '  scripts/acp/acpctl work-log -t "調査" -g "認証" -s "LINE設定確認" -h 0.5 --dry-run' \
+    '  scripts/acp/acpctl build-log -a TEST -p ios -v 1.0.0 -b 1 --dry-run' \
+    '  scripts/acp/acpctl daily-report-draft --time 20:00 --json' \
+    '  scripts/acp/acpctl rebuild-daily-report --dry-run' \
+    '  scripts/acp/acpctl rebuild-milestone --dry-run' \
+    '  scripts/acp/acpctl legacy-validate-core --source-dir tmp/legacy-export-subset --json' \
+    '  scripts/acp/acpctl legacy-import-core --source-dir tmp/legacy-export-subset --summary-out tmp/legacy-export/core-summary.json' \
+    '  scripts/acp/acpctl daily-report --time 20:00 --done "Task44完了" --next "Task45着手" --dry-run' \
+    '  scripts/acp/acpctl company-audit help' \
+    '  scripts/acp/acpctl company-audit coverage --env-file tmp/task67-remote.env' \
+    '  scripts/acp/acpctl company-audit suite --env-file tmp/task67-remote.env' \
+    '  scripts/acp/acpctl test-env-runtime help' \
+    '  scripts/acp/acpctl test-env-runtime verify --remote' \
+    '  scripts/acp/acpctl test-env-runtime handoff --for-armando' \
+    '  scripts/acp/acpctl runtime-status --summary' \
+    '  scripts/acp/acpctl cleanup-orphans --dry-run' \
+    '' \
+    'notes:' \
+    "  - Prefer this wrapper for everyday usage; it keeps the command surface stable." \
+    "  - Use '<command> --help' to inspect the underlying script help."
+}
+
+list_commands() {
+  printf '%s\n' \
+    "find-plans        -> ${SCRIPT_DIR}/find_relevant_plans.py" \
+    "review            -> ${SCRIPT_DIR}/run_codex_review.sh" \
+    "notion-query      -> ${SCRIPT_DIR}/notion_query.py" \
+    "notion-update     -> ${SCRIPT_DIR}/notion_update.py" \
+    "sheets-status     -> ${SCRIPT_DIR}/sheets_status.py" \
+    "verification-sheets -> ${PROJECT_ROOT}/scripts/setup-client-verification-sheets.js" \
+    "discord-export    -> ${PROJECT_ROOT}/scripts/export-discord-channel-history.js" \
+    "discord-checklist-gap -> ${PROJECT_ROOT}/scripts/analyze-discord-checklist-gap.js" \
+    "work-log          -> ${PROJECT_ROOT}/scripts/log-work.js" \
+    "work-log-draft    -> ${PROJECT_ROOT}/scripts/work-log-draft.js" \
+    "build-log         -> ${PROJECT_ROOT}/scripts/build-log.js" \
+    "daily-report-draft-> ${PROJECT_ROOT}/scripts/daily-report-draft.js" \
+    "rebuild-daily-report -> ${PROJECT_ROOT}/scripts/rebuild-daily-sheet.js" \
+    "rebuild-milestone -> ${PROJECT_ROOT}/scripts/rebuild-milestone-sheet.js" \
+    "legacy-validate-core -> ${PROJECT_ROOT}/scripts/legacy/validate_core_migration.mjs" \
+    "legacy-import-core -> ${PROJECT_ROOT}/scripts/legacy/import_legacy_export.mjs" \
+    "daily-report      -> ${PROJECT_ROOT}/scripts/sheets-entry.js daily-report" \
+    "milestone         -> ${PROJECT_ROOT}/scripts/sheets-entry.js milestone" \
+    "schedule-task     -> ${PROJECT_ROOT}/scripts/sheets-entry.js schedule-task" \
+    "estimate          -> ${PROJECT_ROOT}/scripts/sheets-entry.js estimate" \
+    "fix-request       -> ${PROJECT_ROOT}/scripts/sheets-entry.js fix-request" \
+    "qa-entry          -> ${PROJECT_ROOT}/scripts/sheets-entry.js qa-entry" \
+    "knowledge-log     -> ${PROJECT_ROOT}/scripts/sheets-entry.js knowledge-log" \
+    "audit-plans       -> ${SCRIPT_DIR}/audit_plan_paths.py" \
+    "env-status        -> ${SCRIPT_DIR}/env_status.py" \
+    "company-audit     -> ${SCRIPT_DIR}/company_audit.py" \
+    "test-env-runtime  -> ${SCRIPT_DIR}/test_env_runtime.py" \
+    "reset-codex       -> ${SCRIPT_DIR}/reset_codex_acp_sessions.py" \
+    "runtime-status    -> ${SCRIPT_DIR}/codex_acp_runtime_status.py" \
+    "cleanup-orphans   -> ${SCRIPT_DIR}/cleanup_orphan_codex_acp.py" \
+    "progress          -> ${SCRIPT_DIR}/progress_watchdog.py" \
+    "run-id            -> ${SCRIPT_DIR}/run_identity.py" \
+    "webhook-queue     -> ${SCRIPT_DIR}/webhook_completion_queue.py" \
+    "webhook-notify    -> ${SCRIPT_DIR}/webhook_notify.sh (legacy/manual)"
+}
+
+dispatch() {
+  local command="$1"
+  shift || true
+
+  case "$command" in
+    help|-h|--help)
+      usage
+      ;;
+    list)
+      list_commands
+      ;;
+    find-plans)
+      exec python3 "${SCRIPT_DIR}/find_relevant_plans.py" "$@"
+      ;;
+    review)
+      exec "${SCRIPT_DIR}/run_codex_review.sh" "$@"
+      ;;
+    notion-query)
+      exec python3 "${SCRIPT_DIR}/notion_query.py" "$@"
+      ;;
+    notion-update)
+      exec python3 "${SCRIPT_DIR}/notion_update.py" "$@"
+      ;;
+    sheets-status)
+      exec python3 "${SCRIPT_DIR}/sheets_status.py" "$@"
+      ;;
+    verification-sheets)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/setup-client-verification-sheets.js" "$@"
+      ;;
+    discord-export)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/export-discord-channel-history.js" "$@"
+      ;;
+    discord-checklist-gap)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/analyze-discord-checklist-gap.js" "$@"
+      ;;
+    work-log)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/log-work.js" "$@"
+      ;;
+    work-log-draft)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/work-log-draft.js" "$@"
+      ;;
+    build-log)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/build-log.js" "$@"
+      ;;
+    daily-report-draft)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/daily-report-draft.js" "$@"
+      ;;
+    rebuild-daily-report)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/rebuild-daily-sheet.js" "$@"
+      ;;
+    rebuild-milestone)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/rebuild-milestone-sheet.js" "$@"
+      ;;
+    legacy-validate-core)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/legacy/validate_core_migration.mjs" "$@"
+      ;;
+    legacy-import-core)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/legacy/import_legacy_export.mjs" "$@"
+      ;;
+    daily-report|milestone|schedule-task|estimate|fix-request|qa-entry|knowledge-log)
+      cd "${PROJECT_ROOT}"
+      exec node "${PROJECT_ROOT}/scripts/sheets-entry.js" "${command}" "$@"
+      ;;
+    audit-plans)
+      exec python3 "${SCRIPT_DIR}/audit_plan_paths.py" "$@"
+      ;;
+    env-status)
+      exec python3 "${SCRIPT_DIR}/env_status.py" "$@"
+      ;;
+    company-audit)
+      exec python3 "${SCRIPT_DIR}/company_audit.py" "$@"
+      ;;
+    test-env-runtime)
+      exec python3 "${SCRIPT_DIR}/test_env_runtime.py" "$@"
+      ;;
+    reset-codex)
+      exec python3 "${SCRIPT_DIR}/reset_codex_acp_sessions.py" "$@"
+      ;;
+    runtime-status)
+      exec python3 "${SCRIPT_DIR}/codex_acp_runtime_status.py" "$@"
+      ;;
+    cleanup-orphans)
+      exec python3 "${SCRIPT_DIR}/cleanup_orphan_codex_acp.py" "$@"
+      ;;
+    progress)
+      exec python3 "${SCRIPT_DIR}/progress_watchdog.py" "$@"
+      ;;
+    run-id)
+      exec python3 "${SCRIPT_DIR}/run_identity.py" "$@"
+      ;;
+    webhook-queue)
+      exec python3 "${SCRIPT_DIR}/webhook_completion_queue.py" "$@"
+      ;;
+    webhook-notify)
+      exec "${SCRIPT_DIR}/webhook_notify.sh" "$@"
+      ;;
+    *)
+      echo "unknown command: ${command}" >&2
+      echo >&2
+      usage >&2
+      return 2
+      ;;
+  esac
+}
+
+if [[ $# -eq 0 ]]; then
+  usage
+  exit 0
+fi
+
+dispatch "$@"

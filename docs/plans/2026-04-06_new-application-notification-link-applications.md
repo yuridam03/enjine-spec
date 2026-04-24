@@ -1,0 +1,15 @@
+### 新しい応募通知を応募管理画面へ直接遷移させる
+- **背景/目的**: `src/lib/notifications/helpers.ts` の `getNotificationLink` は `new_application` を `'/projects/${referenceId}'` に解決しており、通知クリック時に公開案件詳細へ遷移してしまう。実際にユーザーが見たいのは応募管理画面であり、既存ルート `src/app/projects/[id]/applications/page.tsx` は存在するため、通知から直接 `/projects/${referenceId}/applications` へ遷移できる状態に戻す。
+- **非ゴール**: 通知文面・通知生成タイミング・通知既読処理・応募管理画面そのものの UI/権限制御は変更しない。`new_application` 以外の通知リンク規則も今回の対象外とする。`referenceId` が不正・削除済み案件・権限不足時の本来の画面挙動は既存実装に委ねる。
+- **関連する過去plan**: `docs/plans/2026-03-13_task22-in-app-notification.md` の in-app 通知基盤と、`docs/plans/2026-04-04_job-posting-notification-link-404.md` の通知リンク補正方針を前提にする。
+- **前提条件・制約**: 通知リンクの実使用箇所は `src/components/notifications/NotificationItem.tsx` の `router.push(getNotificationLink(...))`。`new_application` の `referenceId` は案件 ID として扱われており、リンクは DB 保存値ではなく `type + referenceId` から画面側で毎回導出されるため、DB schema・通知 payload・API・backfill の変更は不要。`referenceId` が `null` の時のフォールバックは現行どおり `/projects` を維持する。
+- **設計方針**: `getNotificationLink` の `new_application` 分岐だけを `referenceId` ありなら `/projects/${referenceId}/applications`、なしなら `/projects` に修正する。回帰防止として、依頼に含まれる `src/lib/notifications/helpers.test.ts` に `new_application` の詳細遷移と一覧フォールバックを追加し、加えて既に包括期待値を持つ `src/__tests__/unit/notifications/helpers.test.ts` の `new_application` ケースも同じ URL に更新して二重テストの不整合を防ぐ。`NotificationItem` 自体は helper を使い続けているため、実装時はコードレビュー確認を優先し、不要な component test 追加までは広げない。
+- **影響範囲**: `src/lib/notifications/helpers.ts` のリンク解決ロジック、`src/lib/notifications/helpers.test.ts` の個別 helper テスト、`src/__tests__/unit/notifications/helpers.test.ts` の包括 helper テスト、および間接的に `src/components/notifications/NotificationItem.tsx` からの遷移結果に影響する。
+- **実装ステップ**:
+  1. `src/lib/notifications/helpers.ts` の `new_application` 分岐を、`referenceId` ありなら `/projects/${referenceId}/applications`、なしなら `/projects` に変更する。
+  2. `src/lib/notifications/helpers.test.ts` に `new_application` ケースを追加し、応募管理画面への詳細遷移と `referenceId=null` 時の一覧フォールバックを固定する。
+  3. `src/__tests__/unit/notifications/helpers.test.ts` の `new_application` 期待値を実ルートに合わせて更新し、既存の総当たりテストと整合させる。
+  4. `npm run test -- src/lib/notifications/helpers.test.ts src/__tests__/unit/notifications/helpers.test.ts` を実行し、`new_application` のリンク解決が `/projects/[id]/applications` へ揃うことを確認したうえで、`src/components/notifications/NotificationItem.tsx` が引き続き `getNotificationLink` 経由で遷移していることをコードレビューで再確認する。
+- **リスクとロールバック**: 変更は文字列置換レベルで局所的だが、`src/lib/...` と `src/__tests__/unit/...` のどちらか片方だけを更新するとテスト期待値が割れる。問題が出た場合は `getNotificationLink` の `new_application` 分岐と関連テスト 2 ファイルをまとめて変更前へ戻せばロールバックできる。応募管理画面側に別の権限制御問題が残っていても、それは今回のリンク修正とは切り分けて扱う。
+- **テスト計画**: `npm run test -- src/lib/notifications/helpers.test.ts src/__tests__/unit/notifications/helpers.test.ts` を実行し、`new_application` の ID あり/なしケースがそれぞれ `/projects/[id]/applications` と `/projects` に解決されることを確認する。合わせて `src/app/projects/[id]/applications/page.tsx` の存在と `src/components/notifications/NotificationItem.tsx` の helper 経由遷移をコードレビューで確認する。
+- **未決事項**: なし。応募管理画面ルートの存在と通知 helper の利用箇所は確認済みで、今回の正規リンク先は `/projects/[id]/applications` で確定できる。

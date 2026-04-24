@@ -1,0 +1,137 @@
+### 企業情報修正時の再審査フロー＋管理画面「会社情報修正」一覧
+- **背景/目的**:
+  - 現状の [`src/app/api/companies/[id]/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/companies/[id]/route.ts) の `PATCH` は、企業管理者の編集内容をそのまま `companies` 本体へ反映している。
+  - そのため、本登録済み企業が商号・所在地・業種・代表者・建設業許可番号・資本金・従業員数・サービスエリア・強み・連絡先などを編集すると、運営確認なしで公開/運用中データが置き換わる。
+  - 本タスクでは、承認済みプロフィールと申請中プロフィールを分離し、Phase 1 の「仮登録 → 本登録」運営承認フローと矛盾しない再審査レイヤーを追加する。
+  - あわせて管理画面に「会社情報修正」一覧を新設し、差分確認・承認・差し戻しを既存の案件/求人審査と同じ運用感で扱えるようにする。
+- **非ゴール**:
+  - 仮登録企業 (`companies.status = 'provisional'`) の初回審査フロー自体を全面的に作り直すこと
+  - 企業ロゴ/写真アップロード (`logo` / `photos`) の再審査対応
+  - 進行中案件・求人・発注・バッジの利用停止ロジックを同時に導入すること
+  - 管理ダッシュボードの集計カード追加や webhook/Discord 運用の拡張
+  - revision 承認/差し戻し専用の新しい通知種別追加
+  - `LogoUploader` / `PhotoGallery` を本文プロフィールと同じ pending review キューへ載せること
+- **関連する過去plan**:
+  - [2026-03-13_task25-company-approval.md](./2026-03-13_task25-company-approval.md)
+  - [2026-03-13_task26-project-review.md](./2026-03-13_task26-project-review.md)
+  - [2026-03-13_task15-project-crud-api.md](./2026-03-13_task15-project-crud-api.md)
+  - [2026-04-04_company-extra-fields.md](./2026-04-04_company-extra-fields.md)
+- **前提条件・制約**:
+  - `companies.status` は現状 `provisional / active / suspended` の 3 値で、多数の API が `status === 'active'` を前提に案件投稿・求人投稿・本人確認・バッジ申請などを許可している。
+  - 既存の初回審査は [`src/app/api/admin/companies/[id]/approve/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/admin/companies/[id]/approve/route.ts) / [`reject/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/admin/companies/[id]/reject/route.ts) が `companies` 本体を直接審査している。
+  - 管理画面ナビは [`src/lib/admin/navigation.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/admin/navigation.ts) と [`src/components/admin/AdminSidebar.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/admin/AdminSidebar.tsx) の `pathname.startsWith()` 判定に依存するため、`/admin/companies/...` 配下へ別メニューを増やすと active 判定が衝突しやすい。
+  - 企業編集ページ [`src/app/company/edit/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/company/edit/page.tsx) は現状 `companies` 本体のみを読んでおり、承認待ち/差し戻し済みの draft 表示層がない。
+  - この親タスクは Notion 上で採番されておらず、ACP の `親番号-連番` サブタスク規約に直接乗せにくい。今回は 1 Plan の中で 6 workstreams に分け、各 workstream を独立レビュー可能な粒度で保つ。
+- **設計方針**:
+  - `companies` は「最後に承認済みの公開プロフィール」を保持し続ける正本にする。再審査中の内容は新規テーブル `company_profile_revisions` に退避し、承認までは本体へ適用しない。
+  - 再審査対象は Phase 1 の初回審査とは分ける。`provisional` 企業は従来どおり `companies` 本体を更新して初回審査キューで確認し、`active` / `suspended` 企業のみ revision テーブル経由の再審査フローへ乗せる。
+  - Phase 1 の判断として、修正申請中でも既存案件・求人・応募・既存マッチングは停止しない。公開面/各種権限は承認済み `companies` 行を参照し続けるため、`active` 企業の業務継続を壊さない。
+  - 審査単位は「変更された差分を含む 1 回の revision」であり、運営 UI では差分項目のみを主表示する。承認時は diff 単位ではなく revision 全体を原子的に適用する。
+  - `company_profile_revisions` は `status in ('pending_review', 'approved', 'rejected')` を持ち、`pending_review` は 1 企業につき 1 件に制限する。履歴として残すのは `approved` / `rejected` のみで、差分ゼロ再送で不要になった `pending_review` は物理削除して履歴対象外とする。
+  - 差し戻し理由は `companies.rejection_reason` とは分離し、revision 側の `rejection_reason` に保持する。`companies.rejection_reason` は初回審査 (`provisional`) 専用の意味を維持する。
+  - 企業の編集画面は承認済みプロフィールではなく「最新の編集可能状態」を表示する。write path / edit page の merge base は `pending_review` の `proposed_profile_json` → 直近 `rejected` の `proposed_profile_json` → `companies` の順で解決し、submit には常に `editable_snapshot_version` を含める。`editable_snapshot_version` は `company:<profile_base_hash>` または `revision:<revision_id>:<revision_version>` の opaque token とし、サーバーは version 一致時だけ full payload を採用する。
+  - own-company の `GET /api/companies/[id]` は承認済み `company` を返し続ける。`profileRevisionSummary` は同一会社でも `user.role === 'admin'` にだけ返し、member には既存の `{ company }` のみを返す。draft 値の overlay は `app/company/edit/page.tsx` 側の server-side helper を正とし、public / third-party client の既存挙動を変えない。
+  - 管理画面の新規メニューとページは `/admin/company-profile-revisions` を採用し、既存の `/admin/companies` タブと active 判定を衝突させない。
+  - 承認処理は `companies` 更新と revision ステータス遷移を同一トランザクションで扱う。Supabase 直列 update の半端状態を避けるため、SQL 関数または同等の DB 内 atomic routine を用意する前提で進める。conflict 判定は `companies.updated_at` ではなく、審査対象 whitelist 列だけから計算して `companies` 側に保持する `profile_base_hash` を使い、logo/photo/status/rejection_reason 更新では弾かない。
+  - `company_profile_revisions` のレコードには、少なくとも `company_id` / `requested_by_user_id` / `status` / `changed_fields` / `diff_json` / `proposed_profile_json` / `revision_version bigint default 1` / `overlay_dismissed_at` / `editable_snapshot_version` / `profile_base_hash` / `reviewed_by_admin_id` / `reviewed_at` / `rejection_reason` / timestamps を持たせる。差分比較対象は `PATCH` whitelist と同じプロフィール項目群に限定する。`profile_base_hash` は既存 `companies` row を migration で backfill し、company create / `provisional` 直接更新 / 初回承認 / revision 承認の各 write path で再計算して更新する。
+  - revision approve/reject では、初回審査 route が持つ `company_approved` / `company_rejected` 通知、LINE 送信、referral side effect を流用しない。Phase 1 では新しい `NotificationType` も増やさず、企業編集画面上の pending / rejected バナーで状態を伝える。
+  - 同一編集ページ上の `LogoUploader` / `PhotoGallery` は Phase 1 では即時反映のままとし、フォーム上に「本文プロフィールの再審査対象外」であることを注記する。`rejected` revision は「最新の未 supersede な review outcome」である間だけ edit overlay に使い、新しい pending 作成・承認適用・diff-zero reset のいずれかが起きた時点で edit overlay の選択対象から外す。
+- **影響範囲**:
+  - DB / 型:
+    - `supabase/migrations/*` に `company_profile_revisions` と承認用 DB routine を追加
+    - [`src/types/database.ts`](/Users/uenoyama/claude_projects/enjine_app/src/types/database.ts)
+    - [`src/types/domain.ts`](/Users/uenoyama/claude_projects/enjine_app/src/types/domain.ts)
+  - 企業編集/読み取り:
+    - `src/app/api/companies/route.ts`
+    - [`src/app/api/companies/[id]/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/companies/[id]/route.ts)
+    - [`src/app/company/edit/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/company/edit/page.tsx)
+    - [`src/components/company/CompanyEditForm.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/company/CompanyEditForm.tsx)
+    - `src/lib/companies/*` に revision diff / overlay helper を追加
+  - 管理画面:
+    - `src/app/api/admin/companies/[id]/approve/route.ts`
+    - [`src/lib/admin/navigation.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/admin/navigation.ts)
+    - [`src/components/admin/AdminSidebar.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/admin/AdminSidebar.tsx)
+    - [`src/app/admin/companies/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/admin/companies/page.tsx)
+    - [`src/components/admin/AdminCompaniesPageClient.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/admin/AdminCompaniesPageClient.tsx)
+    - 新規 `src/app/admin/company-profile-revisions/`
+    - 新規 `src/components/admin/AdminCompanyProfileRevisionsPageClient.tsx`
+    - 新規 `src/app/api/admin/company-profile-revisions/`
+    - `src/lib/admin/company-profile-revisions/*`
+  - テスト:
+    - `src/__tests__/integration/companies/crud.test.ts`
+    - `src/__tests__/unit/components/company/CompanyEditForm.test.tsx`
+    - `src/__tests__/unit/admin/companies.test.ts`
+    - revision 用の admin/integration test 追加
+- **実装ステップ**:
+  - 1. DB スキーマと型を追加する。
+    - `company_profile_revisions` テーブル、`pending_review` 一意制約、reviewer/admin FK、`revision_version bigint not null default 1`、`overlay_dismissed_at timestamptz null`、承認用 DB routine に加え、`companies.profile_base_hash` カラムを migration に追加する。
+    - `pending_review` の解消ルールを DB 仕様に含める。差分ゼロ再送またはユーザー取り下げ相当のケースでは existing pending を物理削除し、履歴対象は `approved` / `rejected` のみと固定する。
+    - database/domain type を更新し、revision status・diff item・editable profile snapshot・`revision_version` 型を定義する。
+    - whitelist 項目だけから計算する `profile_base_hash` を唯一の conflict token として定義し、既存 `companies` row を migration で backfill する。company create（`create_company_and_assign_admin` を含む）・`provisional` 直接更新・初回承認・revision 承認の各 write path でだけ再計算し、logo/photo/status/rejection_reason 更新では触らない規則をここで固定する。
+    - list/detail workload 用の index を migration に含める。少なくとも `company_profile_revisions(status, created_at desc, id desc)`、`company_profile_revisions(company_id, created_at desc)`、`proposed_profile_json->>'name'` 用の検索 index を明記する。
+  - 2. 企業プロフィールの比較/overlay helper を整備する。
+    - 既存 `validateUpdateCompanyInput` の whitelist を再利用し、審査対象項目だけを正規化した `approved profile snapshot` / `proposed profile snapshot` / `diff list` を作る helper を追加する。
+    - own-company 編集画面用に、承認済み row と最新 pending/rejected revision を合成する read model helper を用意する。
+    - write path 用の editable snapshot 解決順を helper に閉じ込める。`pending_review` → 直近 `rejected` → `companies` の順で base を選び、sparse `PATCH` をそこに apply してから diff を作る。`rejected` は `overlay_dismissed_at is null` の最新レコードだけを候補にし、新しい pending 作成・diff-zero reset・approval 適用時に dismiss する。
+    - `GET /api/companies/[id]` は承認済み `company` を維持しつつ、same-company admin にだけ `profileRevisionSummary` を返す仕様で固定し、helper / 型 / test を合わせて更新する。
+  - 3. 企業側 `PATCH` を revision 提出フローへ切り替える。
+    - `provisional` 企業は現行どおり `companies` 本体を更新し、初回審査フローを維持する。
+    - `active` / `suspended` 企業は `companies` 本体を更新せず、差分がある場合のみ pending revision を insert/update する。
+    - `app/company/edit/page.tsx` は `approvedCompany` / `editableCompany` / `profileRevisionSummary` / `editableSnapshotVersion` を props として `CompanyEditForm` に渡し、`editableSnapshotVersion` を component key に使うか同等の state reset を行う。フォームの再同期は response body ではなく `router.refresh()` 後の server-side props を正とする。
+    - `CompanyEditForm` は server から受け取った `editable_snapshot_version` を submit に含める。base が `companies` の時は `company:<profile_base_hash>`、pending/rejected の時は `revision:<revision_id>:<revision_version>` を使う。pending 更新は compare-and-swap で `revision_version += 1` し、version 不一致の full-form submit は `409` を返して再読込させる。multi-tab の古い payload と同じ version の二重 submit は first-write-wins とし、1 回目成功後に version をローテーションして 2 回目以降を `409` にする。
+    - 差分ゼロ時は pending revision を作らず、既存 pending があれば物理削除して承認済み状態へ戻す。
+    - `PATCH` 成功後の再同期は `router.refresh()` と server-side overlay を唯一の source of truth とする。成功 body は互換用に `{ company, submissionResult }` を返し、`submissionResult` は `direct_update | pending_created | pending_updated | pending_cleared` のいずれかに固定するが、client の primary source にはしない。
+    - diff-zero により pending を削除した時は、company edit UI に「承認待ちの変更申請を取り消しました」を出し、pending banner と admin list の両方から消えることを仕様として固定する。
+  - 4. 管理者向け revision 一覧/詳細 API を追加する。
+    - `/api/admin/company-profile-revisions` は `status` / `search` / `cursor` / `limit` を受け、既存 admin list と同型の `{ revisions, nextCursor }` を返す。search は承認済み `companies.name` と `proposed_profile_json.name` の両方に当てる。
+    - `/api/admin/company-profile-revisions/[id]` は承認済みスナップショット、申請内容、差分、提出者、当該 revision の review metadata に加え、同一企業の `recentRevisions` 要約（過去数件の status / submittedAt / reviewedAt / rejectionReason）を返す。
+    - `companies` 初回審査一覧とは別導線にしつつ、[`src/components/admin/AdminCompaniesPageClient.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/admin/AdminCompaniesPageClient.tsx) から相互遷移しやすいリンク/補助導線を追加する。
+    - [`src/lib/admin/navigation.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/admin/navigation.ts) の index-based export (`ADMIN_ATTRIBUTION_ROUTE = ADMIN_ROUTE_DEFINITIONS[5]`) を href lookup ベースへ直すか、少なくとも新規 route 追加に伴う定数更新と unit test を同一 workstream に含める。
+    - [`src/components/admin/AdminSidebar.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/admin/AdminSidebar.tsx) の `NAV_ICONS` も同じ workstream で更新し、新規 route の icon 未設定や active-state 崩れを unit test で防ぐ。
+  - 5. 承認/差し戻し UI と apply 処理を追加する。
+    - `/admin/company-profile-revisions` 一覧ページと detail/review 画面を新設し、差分表・理由入力・承認/差し戻しボタンを実装する。
+    - detail GET は `review_snapshot_version` を返す。approve / reject は `review_snapshot_version` を必須にし、company が同じ pending row を上書きした後の stale review は `409` で弾く。approve route は DB routine を呼び、`companies` 更新と revision `approved` 化を同時に行う。`profile_base_hash` 不一致時は「承認済みプロフィール側の drift」、`review_snapshot_version` 不一致時は「pending row 自体の更新」、pending row が diff-zero cancel で消えた時は `409 withdrawn` として扱う。reject route は revision のみ `rejected` 化して理由を保存する。
+    - 企業編集画面には pending/rejected バナー、最終提出日時、差し戻し理由を表示し、承認待ち中の再編集が「同一 pending の上書き」であることを明示する。
+    - 同じページの `LogoUploader` / `PhotoGallery` には「画像は即時反映、本文プロフィールのみ再審査対象」の注記を出し、review queue 外であることを明示する。
+  - 6. 回帰テストと運用確認を整える。
+    - API integration: active company PATCH が revision を作り、`companies` 行を即更新しないこと、approve で本体へ反映されること、reject で本体が不変なことを確認する。
+    - component/unit: CompanyEditForm の pending/rejected 表示、admin revision list/detail の表示・操作、diff helper の比較精度を確認する。
+    - nav regression: 新規 menu 追加後も `ADMIN_ATTRIBUTION_ROUTE` などの定数・header title・active 判定が壊れないことを確認する。
+    - `profile_base_hash` が company create / provisional PATCH / provisional approve / revision approve で初期化・再計算されること、logo/photo 更新後でも approve が conflict しないこと、multi-tab stale submit・same-version 二重 submit・stale review token・withdrawn pending review が `409` になること、`suspended` 企業 PATCH が revision を作ること、rejected abandonment / rejected→pending 再送 / pending 物理削除 / same-company non-admin GET の秘匿 / logo-photo 注記 / `editableSnapshotVersion` 変更時の form reset が UI と admin list に正しく反映されることをテストへ追加する。
+    - 既存の初回審査 (`/admin/companies`) と `provisional` 企業修正フローが壊れていないことを回帰確認する。
+- **リスクとロールバック**:
+  - リスク: pending revision を作ったのに企業編集画面が承認済み row を再表示し、申請内容が消えたように見える。
+    - 対策: `app/company/edit/page.tsx` 側で revision overlay read model を先に整備し、PATCH 後の `router.refresh()` と整合させる。
+  - リスク: approve 時に `companies` と revision の更新が分離し、片方だけ成功する。
+    - 対策: DB routine にまとめ、whitelist ベースの `profile_base_hash` で stale apply も検出する。
+  - リスク: `companies.status` を落とさない設計により、不正確な旧プロフィールのまま既存業務が継続する。
+    - 対策: Phase 1 では業務停止より継続性を優先し、公開/業務上の参照は最後に承認済みの row に固定する。高リスク項目での停止要否は別タスクで判断する。
+  - ロールバック:
+    - revision 導線を停止する場合は、管理画面メニュー/API を閉じたうえで `PATCH` を旧来の `companies` 直接更新へ戻す。
+    - `companies` 本体は常に承認済みデータを保持するため、ロールバック時も既存公開データは保全される。
+    - `company_profile_revisions` は履歴テーブルとして残置できるため、障害時もレコードを消さずに運用停止だけで退避可能。
+    - rollback 中の `pending_review` は admin detail を read-only で残すか、CSV/SQL export して再開時に再投入するかを運用手順に含める。少なくとも「閉じた導線のまま見えなくする」状態は作らない。
+- **テスト計画**:
+  - `src/__tests__/integration/companies/crud.test.ts`
+    - `active` 企業 PATCH で revision 作成、`companies` 本体は不変
+    - `provisional` 企業 PATCH は従来どおり本体更新
+    - 差分なし submit の no-op / pending 解消
+  - admin API test
+    - revision list filter/search/pagination
+    - detail 取得
+    - approve / reject の権限、pending 以外の拒否、stale apply 検出
+  - component/unit test
+    - `CompanyEditForm` の pending / rejected バナーと理由表示
+    - `AdminCompanyProfileRevisionsPageClient` の差分表示、理由入力、成功/失敗ハンドリング
+    - diff helper が配列・structured address/contact・null/空文字の正規化を正しく扱うこと
+    - `LogoUploader` / `PhotoGallery` 注記、`rejected` から `pending_review` へ戻った際の banner 切替
+  - 既存回帰
+    - `src/__tests__/unit/admin/companies.test.ts`
+    - `src/__tests__/unit/components/company/CompanyProfile.test.tsx`
+    - `src/lib/admin/navigation.ts` の定数/lookup テスト
+    - 初回審査の approve/reject/suspend が維持されること
+- **未決事項**:
+  - なし。Phase 1 の判断は次で固定する。
+    - 修正申請中も既存案件/求人/応募は停止しない
+    - 審査対象は「変更差分を含む revision 全体」であり、UI 主表示は changed fields のみ
+    - revision 結果通知の専用 `NotificationType` 追加は後続タスクへ分離する

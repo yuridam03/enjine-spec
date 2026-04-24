@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>建設円陣 — ビジネスフロー図</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, 'Hiragino Sans', sans-serif;
+    background: #f5f5f5;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  h1 { text-align: center; font-size: 18px; font-weight: 600; color: #333; margin-bottom: 8px; }
+  .subtitle { text-align: center; font-size: 12px; color: #888; margin-bottom: 30px; }
+  .diagram-container {
+    max-width: 1400px;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 30px;
+    margin-bottom: 30px;
+  }
+  svg { width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>
+
+<h1>建設円陣 システム全体図</h1>
+<p class="subtitle">誰が・何のために・どの機能を使うか — 全17機能を視覚化</p>
+
+<div class="diagram-container">
+<svg viewBox="0 0 1300 1400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#999"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#06c755"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#3b82f6"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.1"/>
+    </filter>
+
+    <!-- Icons -->
+    <symbol id="icon-chat" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/>
+    </symbol>
+    <symbol id="icon-construction" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M13.783 15.172l2.121-2.121 5.996 5.996-2.121 2.121zM17.5 10c1.93 0 3.5-1.57 3.5-3.5 0-.58-.16-1.12-.41-1.6l-2.7 2.7-1.49-1.49 2.7-2.7c-.48-.25-1.02-.41-1.6-.41C15.57 3 14 4.57 14 6.5c0 .41.08.8.21 1.16l-1.85 1.85-1.78-1.78.71-.71-1.41-1.41L12 3.49c-1.17-1.17-3.07-1.17-4.24 0L4.22 7.03l1.41 1.41H2.81l-.71.71 3.54 3.54.71-.71V9.15l1.41 1.41.71-.71 1.78 1.78-6.47 6.47 2.12 2.12L17.5 10z"/>
+    </symbol>
+    <symbol id="icon-bolt" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/>
+    </symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+    </symbol>
+    <symbol id="icon-building" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/>
+    </symbol>
+    <symbol id="icon-worker" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 6c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm5 11v5h-2v-4H9v4H7v-5c0-1.1.9-2 2-2h1.5l2.5 3 2.5-3H17c1.1 0 2 .9 2 2zm-5-9c-1.86 0-3.41 1.28-3.86 3H5v2h14v-2h-3.14c-.45-1.72-2-3-3.86-3z"/>
+    </symbol>
+    <symbol id="icon-clipboard" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>
+    </symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"/>
+    </symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+    </symbol>
+    <symbol id="icon-handshake" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12.22 19.85c-.18.18-.5.21-.71 0L5.66 14c-.42-.42-.42-1.1 0-1.52l1.06-1.06-3.54-3.54 1.41-1.41 3.54 3.54 4.24-4.24c.42-.42 1.1-.42 1.52 0l.71.71-3.54 3.54 1.41 1.41 3.54-3.54.71.71c.42.42.42 1.1 0 1.52l-4.24 4.24 3.54 3.54-1.41 1.41-3.54-3.54-1.06 1.06c-.18.18-.18.5 0 .71l.14.14c.18.18.18.5 0 .71l-.21.21zm6.07-11.56l3.54 3.54-1.41 1.41-3.54-3.54 1.41-1.41z"/>
+    </symbol>
+    <symbol id="icon-bell" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
+    </symbol>
+    <symbol id="icon-star" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+    </symbol>
+    <symbol id="icon-camera" viewBox="0 0 24 24">
+      <circle fill="currentColor" cx="12" cy="12" r="3.2"/>
+      <path fill="currentColor" d="M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/>
+    </symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>
+    </symbol>
+    <symbol id="icon-chart" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/>
+    </symbol>
+    <symbol id="icon-medal" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm0 1l1.22 2.47 2.73.39-1.97 1.93.47 2.71L12 14.3l-2.45 1.2.47-2.71-1.97-1.93 2.73-.39L12 8zM5.74 3L3 6.5V9h2V6.5l2-2.5zM18.26 3L21 6.5V9h-2V6.5l-2-2.5z"/>
+    </symbol>
+    <symbol id="icon-admin" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+    </symbol>
+    <symbol id="icon-export" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/>
+    </symbol>
+    <symbol id="icon-doc" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>
+    </symbol>
+    <symbol id="icon-globe" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+    </symbol>
+  </defs>
+
+  <!-- ==================== HEADER ==================== -->
+  <text x="650" y="35" text-anchor="middle" font-size="16" fill="#333" font-weight="700">建設円陣 ビジネスフロー全体図</text>
+  <text x="650" y="55" text-anchor="middle" font-size="11" fill="#888">「人手が足りない」×「仕事が欲しい」をLINE経由でマッチング</text>
+
+
+  <!-- ==================== LINE (TOP CENTER) ==================== -->
+  <g transform="translate(525, 80)">
+    <rect x="0" y="0" width="250" height="70" rx="12" fill="#06c755" filter="url(#shadow)"/>
+    <use href="#icon-chat" x="108" y="10" width="34" height="34" color="#fff"/>
+    <text x="125" y="56" text-anchor="middle" font-size="14" fill="#fff" font-weight="700">LINE</text>
+    <text x="125" y="68" text-anchor="middle" font-size="8" fill="#d1fae5">ログイン・通知・紹介の入口</text>
+  </g>
+
+
+  <!-- ==================== USERS ROW ==================== -->
+
+  <!-- A社（発注側） -->
+  <g transform="translate(50, 200)">
+    <rect x="0" y="0" width="300" height="200" rx="12" fill="#fff7ed" stroke="#f59e0b" stroke-width="2" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="300" height="40" rx="12" fill="#f59e0b"/>
+    <rect x="0" y="28" width="300" height="12" fill="#f59e0b"/>
+    <use href="#icon-construction" x="115" y="8" width="22" height="22" color="#fff"/>
+    <text x="150" y="28" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">建設企業 A社</text>
+
+    <text x="150" y="70" text-anchor="middle" font-size="12" fill="#c2410c" font-weight="600">「人手が足りない」側</text>
+
+    <text x="20" y="100" font-size="10" fill="#333" font-weight="600">課題：</text>
+    <text x="20" y="118" font-size="9" fill="#666">・急に人手が必要になった</text>
+    <text x="20" y="134" font-size="9" fill="#666">・専門職（電気・配管等）が見つからない</text>
+    <text x="20" y="150" font-size="9" fill="#666">・信頼できる業者かわからない</text>
+
+    <text x="20" y="175" font-size="10" fill="#333" font-weight="600">やりたいこと：</text>
+    <text x="20" y="193" font-size="9" fill="#f59e0b" font-weight="600">→ 案件を投稿して、応募を待つ</text>
+  </g>
+
+  <!-- B社（受注側） -->
+  <g transform="translate(950, 200)">
+    <rect x="0" y="0" width="300" height="200" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="2" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="300" height="40" rx="12" fill="#3b82f6"/>
+    <rect x="0" y="28" width="300" height="12" fill="#3b82f6"/>
+    <use href="#icon-bolt" x="118" y="8" width="22" height="22" color="#fff"/>
+    <text x="150" y="28" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">建設企業 B社</text>
+
+    <text x="150" y="70" text-anchor="middle" font-size="12" fill="#1e40af" font-weight="600">「仕事が欲しい」側</text>
+
+    <text x="20" y="100" font-size="10" fill="#333" font-weight="600">課題：</text>
+    <text x="20" y="118" font-size="9" fill="#666">・今月は空きがある</text>
+    <text x="20" y="134" font-size="9" fill="#666">・新しい取引先を開拓したい</text>
+    <text x="20" y="150" font-size="9" fill="#666">・安定した受注を確保したい</text>
+
+    <text x="20" y="175" font-size="10" fill="#333" font-weight="600">やりたいこと：</text>
+    <text x="20" y="193" font-size="9" fill="#3b82f6" font-weight="600">→ 案件を検索して、応募する</text>
+  </g>
+
+  <!-- Arrows from LINE to users -->
+  <path d="M580 150 Q400 180 200 195" stroke="#06c755" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+  <path d="M720 150 Q900 180 1100 195" stroke="#06c755" stroke-width="2" fill="none" marker-end="url(#arrow-green)"/>
+  <text x="360" y="165" font-size="8" fill="#06c755">LINEログイン</text>
+  <text x="910" y="165" font-size="8" fill="#06c755">LINEログイン</text>
+
+
+  <!-- ==================== PLATFORM (CENTER) ==================== -->
+
+  <g transform="translate(370, 450)">
+    <rect x="0" y="0" width="560" height="700" rx="16" fill="#f0fdf4" stroke="#10b981" stroke-width="3" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="560" height="50" rx="16" fill="#10b981"/>
+    <rect x="0" y="35" width="560" height="15" fill="#10b981"/>
+    <text x="280" y="35" text-anchor="middle" font-size="16" fill="#fff" font-weight="700">建設円陣（プラットフォーム）</text>
+
+    <!-- ===== 認証機能 ===== -->
+    <text x="20" y="80" font-size="11" fill="#059669" font-weight="700">■ 認証機能（Req.1）</text>
+    <g transform="translate(20, 95)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-lock" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">LINE + SMS認証</text>
+      <text x="15" y="38" font-size="8" fill="#666">・LINEアカウントでログイン（OAuth）</text>
+      <text x="15" y="50" font-size="8" fill="#666">・SMS認証コードで本人確認（5分有効）</text>
+    </g>
+
+    <!-- ===== 企業管理機能 ===== -->
+    <text x="290" y="80" font-size="11" fill="#059669" font-weight="700">■ 企業管理（Req.2）</text>
+    <g transform="translate(290, 95)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-building" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">企業アカウント</text>
+      <text x="15" y="38" font-size="8" fill="#666">・企業名/住所/建設業許可番号</text>
+      <text x="15" y="50" font-size="8" fill="#666">・強み/得意分野/ロゴ/写真</text>
+    </g>
+
+    <!-- ===== ユーザー管理機能 ===== -->
+    <text x="20" y="175" font-size="11" fill="#059669" font-weight="700">■ ユーザー管理（Req.3）</text>
+    <g transform="translate(20, 190)">
+      <rect x="0" y="0" width="165" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-worker" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">プロフィール</text>
+      <text x="15" y="38" font-size="8" fill="#666">・職種（大工/電気等）</text>
+      <text x="15" y="50" font-size="8" fill="#666">・保有資格（複数可）</text>
+    </g>
+    <g transform="translate(200, 190)">
+      <rect x="0" y="0" width="165" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-clipboard" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">施工実績</text>
+      <text x="15" y="38" font-size="8" fill="#666">・施工内容/回数</text>
+      <text x="15" y="50" font-size="8" fill="#666">・経験年数</text>
+    </g>
+    <g transform="translate(380, 190)">
+      <rect x="0" y="0" width="160" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-calendar" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">対応可能日程</text>
+      <text x="15" y="38" font-size="8" fill="#666">・カレンダー形式</text>
+      <text x="15" y="50" font-size="8" fill="#666">・空き日を設定</text>
+    </g>
+
+    <!-- ===== 案件投稿 ===== -->
+    <text x="20" y="270" font-size="11" fill="#059669" font-weight="700">■ 案件投稿（Req.4）→ A社が使う</text>
+    <g transform="translate(20, 285)">
+      <rect x="0" y="0" width="250" height="75" rx="6" fill="#fef3c7" stroke="#f59e0b" stroke-width="2"/>
+      <use href="#icon-edit" x="10" y="8" width="18" height="18" color="#f59e0b"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">案件を投稿する</text>
+      <text x="15" y="40" font-size="8" fill="#666">・案件名/作業内容/必要職種/人数</text>
+      <text x="15" y="52" font-size="8" fill="#666">・現場所在地/作業期間/報酬条件</text>
+      <text x="15" y="64" font-size="8" fill="#666">・必要資格/経験年数</text>
+    </g>
+
+    <!-- ===== 案件検索 ===== -->
+    <text x="290" y="270" font-size="11" fill="#059669" font-weight="700">■ 案件検索（Req.5）→ B社が使う</text>
+    <g transform="translate(290, 285)">
+      <rect x="0" y="0" width="250" height="75" rx="6" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+      <use href="#icon-search" x="10" y="8" width="18" height="18" color="#3b82f6"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">案件を探す</text>
+      <text x="15" y="40" font-size="8" fill="#666">・職種/エリア/報酬範囲で絞込</text>
+      <text x="15" y="52" font-size="8" fill="#666">・作業期間で絞込</text>
+      <text x="15" y="64" font-size="8" fill="#666">・新着順/報酬順でソート</text>
+    </g>
+
+    <!-- ===== 企業検索 ===== -->
+    <text x="20" y="385" font-size="11" fill="#059669" font-weight="700">■ 企業・ユーザー検索（Req.6）</text>
+    <g transform="translate(20, 400)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-search" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">企業・職人を検索</text>
+      <text x="15" y="38" font-size="8" fill="#666">・職種/資格/施工実績で検索</text>
+      <text x="15" y="50" font-size="8" fill="#666">・受注意欲/評価順でソート</text>
+    </g>
+
+    <!-- ===== マッチング ===== -->
+    <text x="290" y="385" font-size="11" fill="#059669" font-weight="700">■ マッチング（Req.7）</text>
+    <g transform="translate(290, 400)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-handshake" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">応募 → 承認 → 成立</text>
+      <text x="15" y="38" font-size="8" fill="#666">・B社が案件に応募（スタッフ指定）</text>
+      <text x="15" y="50" font-size="8" fill="#666">・A社が承認 → 連絡先開示</text>
+    </g>
+
+    <!-- ===== メッセージ ===== -->
+    <text x="20" y="480" font-size="11" fill="#059669" font-weight="700">■ メッセージ（Req.8）</text>
+    <g transform="translate(20, 495)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-chat" x="10" y="8" width="18" height="18" color="#10b981"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">チャット</text>
+      <text x="15" y="38" font-size="8" fill="#666">・マッチング後に企業間でやり取り</text>
+      <text x="15" y="50" font-size="8" fill="#666">・画像/ファイル添付可</text>
+    </g>
+
+    <!-- ===== 通知 ===== -->
+    <text x="290" y="480" font-size="11" fill="#059669" font-weight="700">■ 通知（Req.9）</text>
+    <g transform="translate(290, 495)">
+      <rect x="0" y="0" width="250" height="55" rx="6" fill="#ecfdf5" stroke="#06c755"/>
+      <use href="#icon-bell" x="10" y="8" width="18" height="18" color="#06c755"/>
+      <text x="40" y="22" font-size="10" fill="#333" font-weight="600">LINE通知</text>
+      <text x="15" y="38" font-size="8" fill="#666">・新規応募/マッチング成立</text>
+      <text x="15" y="50" font-size="8" fill="#666">・新着メッセージ</text>
+    </g>
+
+    <!-- ===== 評価 ===== -->
+    <text x="20" y="575" font-size="11" fill="#059669" font-weight="700">■ 評価・レビュー（Req.10）</text>
+    <g transform="translate(20, 590)">
+      <rect x="0" y="0" width="165" height="50" rx="6" fill="#fef3c7" stroke="#f59e0b"/>
+      <use href="#icon-star" x="68" y="8" width="22" height="22" color="#f59e0b"/>
+      <text x="82" y="42" text-anchor="middle" font-size="8" fill="#333">5段階評価+コメント</text>
+    </g>
+
+    <!-- ===== 本人確認 ===== -->
+    <text x="200" y="575" font-size="11" fill="#059669" font-weight="700">■ 本人確認（Req.13）</text>
+    <g transform="translate(200, 590)">
+      <rect x="0" y="0" width="165" height="50" rx="6" fill="#ede9fe" stroke="#8b5cf6"/>
+      <use href="#icon-camera" x="68" y="8" width="22" height="22" color="#8b5cf6"/>
+      <text x="82" y="42" text-anchor="middle" font-size="8" fill="#333">Stripe Identity</text>
+    </g>
+
+    <!-- ===== 反社チェック ===== -->
+    <text x="380" y="575" font-size="11" fill="#059669" font-weight="700">■ 反社チェック（Req.14）</text>
+    <g transform="translate(380, 590)">
+      <rect x="0" y="0" width="160" height="50" rx="6" fill="#ede9fe" stroke="#8b5cf6"/>
+      <use href="#icon-shield" x="66" y="8" width="22" height="22" color="#8b5cf6"/>
+      <text x="80" y="42" text-anchor="middle" font-size="8" fill="#333">有料オプション</text>
+    </g>
+
+    <!-- ===== 受注意欲 ===== -->
+    <g transform="translate(20, 665)">
+      <rect x="0" y="0" width="250" height="40" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-chart" x="10" y="10" width="18" height="18" color="#10b981"/>
+      <text x="35" y="18" font-size="9" fill="#333" font-weight="600">受注意欲ステータス</text>
+      <text x="15" y="33" font-size="7" fill="#666">「今すぐ欲しい」→「少し先で」→「タイミング合えば」</text>
+    </g>
+
+    <!-- ===== 紹介バッジ ===== -->
+    <g transform="translate(290, 665)">
+      <rect x="0" y="0" width="250" height="40" rx="6" fill="#fff" stroke="#10b981"/>
+      <use href="#icon-medal" x="10" y="10" width="18" height="18" color="#10b981"/>
+      <text x="35" y="18" font-size="9" fill="#333" font-weight="600">紹介バッジ（Req.2）</text>
+      <text x="15" y="33" font-size="7" fill="#666">ブロンズ(3件) / シルバー(10件) / ゴールド(30件)</text>
+    </g>
+
+  </g>
+
+
+  <!-- ==================== OPERATOR (LEFT) ==================== -->
+
+  <g transform="translate(50, 550)">
+    <rect x="0" y="0" width="300" height="300" rx="12" fill="#faf5ff" stroke="#8b5cf6" stroke-width="2" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="300" height="40" rx="12" fill="#8b5cf6"/>
+    <rect x="0" y="28" width="300" height="12" fill="#8b5cf6"/>
+    <use href="#icon-admin" x="116" y="9" width="20" height="20" color="#fff"/>
+    <text x="150" y="28" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">運営スタッフ</text>
+
+    <text x="150" y="65" text-anchor="middle" font-size="10" fill="#7c3aed" font-weight="600">運営管理機能（Req.15）</text>
+
+    <text x="20" y="95" font-size="10" fill="#333" font-weight="600">■ 企業の審査</text>
+    <text x="20" y="113" font-size="9" fill="#666">・仮登録企業一覧を確認</text>
+    <text x="20" y="129" font-size="9" fill="#666">・承認 → 本登録</text>
+    <text x="20" y="145" font-size="9" fill="#666">・差し戻し（理由コメント付き）</text>
+
+    <text x="20" y="175" font-size="10" fill="#333" font-weight="600">■ 案件の審査</text>
+    <text x="20" y="193" font-size="9" fill="#666">・審査中案件一覧を確認</text>
+    <text x="20" y="209" font-size="9" fill="#666">・承認 → 公開</text>
+    <text x="20" y="225" font-size="9" fill="#666">・差し戻し（理由コメント付き）</text>
+
+    <text x="20" y="255" font-size="10" fill="#333" font-weight="600">■ 求人の審査</text>
+    <text x="20" y="273" font-size="9" fill="#666">・求人掲載依頼を確認</text>
+    <text x="20" y="289" font-size="9" fill="#666">・承認 → 公開 → XML配信</text>
+  </g>
+
+  <!-- Arrow from Operator to Platform -->
+  <path d="M355 700 L365 700" stroke="#8b5cf6" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+
+  <!-- ==================== OUTPUT (RIGHT) ==================== -->
+
+  <g transform="translate(950, 550)">
+    <rect x="0" y="0" width="300" height="300" rx="12" fill="#fefce8" stroke="#eab308" stroke-width="2" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="300" height="40" rx="12" fill="#eab308"/>
+    <rect x="0" y="28" width="300" height="12" fill="#eab308"/>
+    <use href="#icon-export" x="116" y="9" width="20" height="20" color="#fff"/>
+    <text x="150" y="28" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">外部連携・出力</text>
+
+    <text x="20" y="70" font-size="10" fill="#333" font-weight="600">■ 求人フィード配信（Req.16）</text>
+    <g transform="translate(20, 85)">
+      <rect x="0" y="0" width="125" height="50" rx="4" fill="#fff" stroke="#eab308"/>
+      <use href="#icon-doc" x="50" y="8" width="22" height="22" color="#eab308"/>
+      <text x="62" y="42" text-anchor="middle" font-size="9" fill="#333">求人ボックス</text>
+    </g>
+    <g transform="translate(155, 85)">
+      <rect x="0" y="0" width="125" height="50" rx="4" fill="#fff" stroke="#eab308"/>
+      <use href="#icon-doc" x="50" y="8" width="22" height="22" color="#eab308"/>
+      <text x="62" y="42" text-anchor="middle" font-size="9" fill="#333">スタンバイ</text>
+    </g>
+    <text x="20" y="155" font-size="8" fill="#666">XMLフィード自動生成（GZIP対応）</text>
+
+    <text x="20" y="185" font-size="10" fill="#333" font-weight="600">■ 公開Webサイト（Req.17）</text>
+    <g transform="translate(20, 200)">
+      <rect x="0" y="0" width="260" height="35" rx="4" fill="#fff" stroke="#eab308"/>
+      <use href="#icon-globe" x="10" y="8" width="18" height="18" color="#eab308"/>
+      <text x="40" y="18" font-size="9" fill="#333" font-weight="600">企業ページ自動生成</text>
+      <text x="40" y="30" font-size="7" fill="#666">メタタグ/OGP/JSON-LD</text>
+    </g>
+    <g transform="translate(20, 245)">
+      <rect x="0" y="0" width="260" height="35" rx="4" fill="#fff" stroke="#eab308"/>
+      <use href="#icon-clipboard" x="10" y="8" width="18" height="18" color="#eab308"/>
+      <text x="40" y="18" font-size="9" fill="#333" font-weight="600">案件ページ自動生成</text>
+      <text x="40" y="30" font-size="7" fill="#666">sitemap.xml自動更新</text>
+    </g>
+  </g>
+
+  <!-- Arrow from Platform to Output -->
+  <path d="M935 700 L945 700" stroke="#eab308" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+
+  <!-- ==================== ARROWS: Users to Platform ==================== -->
+
+  <path d="M200 405 L200 500 Q200 520 220 520 L365 520" stroke="#f59e0b" stroke-width="2" fill="none" marker-end="url(#arrow-orange)"/>
+  <rect x="240" y="455" width="60" height="18" rx="4" fill="#fff" stroke="#f59e0b"/>
+  <text x="270" y="467" text-anchor="middle" font-size="8" fill="#f59e0b">案件投稿</text>
+
+  <path d="M1100 405 L1100 520 Q1100 540 1080 540 L935 540" stroke="#3b82f6" stroke-width="2" fill="none" marker-end="url(#arrow-blue)"/>
+  <rect x="1000" y="455" width="50" height="18" rx="4" fill="#fff" stroke="#3b82f6"/>
+  <text x="1025" y="467" text-anchor="middle" font-size="8" fill="#3b82f6">応募</text>
+
+
+  <!-- ==================== MATCHING RESULT ==================== -->
+
+  <g transform="translate(500, 1200)">
+    <rect x="0" y="0" width="300" height="90" rx="12" fill="#d1fae5" stroke="#10b981" stroke-width="3" filter="url(#shadow)"/>
+    <use href="#icon-handshake" x="130" y="15" width="40" height="40" color="#10b981"/>
+    <text x="150" y="70" text-anchor="middle" font-size="14" fill="#059669" font-weight="700">マッチング成立</text>
+    <text x="150" y="84" text-anchor="middle" font-size="9" fill="#666">A社とB社がつながり、工事を実施 → 相互評価</text>
+  </g>
+
+  <!-- Platform → Matching -->
+  <path d="M650 1155 L650 1195" stroke="#10b981" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+
+
+  <!-- ==================== VALUE BOXES ==================== -->
+
+  <g transform="translate(150, 1320)">
+    <rect x="0" y="0" width="220" height="50" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+    <text x="110" y="22" text-anchor="middle" font-size="11" fill="#b45309" font-weight="600">A社が得る価値</text>
+    <text x="110" y="40" text-anchor="middle" font-size="9" fill="#666">必要な人手を確保できる</text>
+  </g>
+
+  <g transform="translate(930, 1320)">
+    <rect x="0" y="0" width="220" height="50" rx="8" fill="#dbeafe" stroke="#3b82f6"/>
+    <text x="110" y="22" text-anchor="middle" font-size="11" fill="#1e40af" font-weight="600">B社が得る価値</text>
+    <text x="110" y="40" text-anchor="middle" font-size="9" fill="#666">新しい仕事を獲得できる</text>
+  </g>
+
+  <path d="M500 1290 Q350 1320 370 1315" stroke="#666" stroke-width="1" stroke-dasharray="4,2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M800 1290 Q950 1320 930 1315" stroke="#666" stroke-width="1" stroke-dasharray="4,2" fill="none" marker-end="url(#arrow)"/>
+
+
+  <!-- ==================== LEGEND ==================== -->
+
+  <g transform="translate(100, 1390)">
+    <rect x="0" y="0" width="20" height="12" rx="2" fill="#f59e0b"/>
+    <text x="28" y="10" font-size="9" fill="#333">A社（人手が足りない側）</text>
+
+    <rect x="200" y="0" width="20" height="12" rx="2" fill="#3b82f6"/>
+    <text x="228" y="10" font-size="9" fill="#333">B社（仕事が欲しい側）</text>
+
+    <rect x="400" y="0" width="20" height="12" rx="2" fill="#10b981"/>
+    <text x="428" y="10" font-size="9" fill="#333">プラットフォーム</text>
+
+    <rect x="570" y="0" width="20" height="12" rx="2" fill="#8b5cf6"/>
+    <text x="598" y="10" font-size="9" fill="#333">運営スタッフ</text>
+
+    <rect x="720" y="0" width="20" height="12" rx="2" fill="#06c755"/>
+    <text x="748" y="10" font-size="9" fill="#333">LINE連携</text>
+
+    <rect x="850" y="0" width="20" height="12" rx="2" fill="#eab308"/>
+    <text x="878" y="10" font-size="9" fill="#333">外部連携</text>
+  </g>
+
+</svg>
+</div>
+
+</body>
+</html>

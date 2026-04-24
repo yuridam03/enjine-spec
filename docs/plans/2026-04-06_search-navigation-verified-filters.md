@@ -1,0 +1,164 @@
+### 検索導線の再設計: 会社情報検索(認証済フィルタ) + 案件検索に認証済フィルタ追加・デフォルト有効化
+- **背景/目的**:
+  - 2026-04-06 の取引先要望として、認証済みユーザー向けヘッダーに `/search` への導線を追加し、会社情報検索と案件検索の両方で「認証済み」絞り込みを標準動線にしたい。
+  - 現状の [`src/app/(protected)/search/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/(protected)/search/page.tsx) は legacy な badge 系 query (`identityVerified`, `antiSocialChecked`, `hasReferralBadge`, `hasAnyBadge`) を抱えたままで、UI と URL の意味が一致していない。
+  - [`src/app/api/search/companies/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/search/companies/route.ts) が呼ぶ `search_companies_and_users` RPC の `p_has_any_badge` は Task 47-5 起源で「identity / antisocial / company_badges の verified or grace-period expired」を含むが、今回の案件検索要件は「本人確認 / 反社 / 紹介バッジ」の OR 条件で揃える前提になっている。
+  - [`src/app/api/projects/search/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/projects/search/route.ts) は現状 `projects` 単体の検索で、`companies` 側の信頼性条件を受けられない。
+  - このタスクでは、ヘッダー導線・会社検索・案件検索・URL 直叩き挙動を一体で整理し、「認証済み」の既定挙動を揃える。
+- **非ゴール**:
+  - 認証/紹介バッジの付与ロジックや審査フロー自体を変更すること
+  - `/projects` 公開一覧や `/jobs` 公開求人一覧に同じ filter を波及させること
+  - `badgeTypes` による詳細バッジ検索 UI を今回の要求以上に整理し直すこと
+  - 検索結果カードやページ全体の大規模なビジュアル刷新
+  - DB スキーマの新規列追加や materialized flag の導入
+- **関連する過去plan**:
+  - [2026-03-13_task18-company-user-search.md](./2026-03-13_task18-company-user-search.md)
+  - [2026-03-16_task47-5_search-notification-hooks.md](./2026-03-16_task47-5_search-notification-hooks.md)
+  - [2026-03-13_task17-project-search-browse.md](./2026-03-13_task17-project-search-browse.md)
+  - [2026-04-06_task17-4_project-search-visible-filters.md](./2026-04-06_task17-4_project-search-visible-filters.md)
+- **前提条件・制約**:
+  - Notion 上の親タスクが ACP の `親番号-連番` に直接乗っていないため、今回はサブタスク起票を前提にせず、1 Plan の中で 5 workstreams に分けて実装順を固定する。
+  - 会社検索は RPC ベース、案件検索は Supabase query builder ベースで実装方式が違うため、`認証済み` の意味を route 単位で吸収しないと UI 表現だけ揃えても結果がずれる。
+  - `ProjectSearchFilter` は 2026-04-06 に常設パネル化されたばかりなので、今回の追加は既存の URL 同期と filter chip を壊さない前提で行う。
+  - 既存の company search では anti-social に 30 日 grace period を含めて検索対象に残す仕様があるため、案件検索にも同じ期限判定を適用しないと「認証済み」の意味が揃わない。
+  - 既存 URL や手入力 query を完全に壊さないため、company search は legacy badge params を当面 read 互換で受ける必要がある。
+- **設計方針**:
+  - `認証済み` の定義は両検索で次に固定する。
+    - `companies.identity_verification_status = 'verified'`
+    - または `companies.anti_social_check_status = 'verified'` かつ `anti_social_check_expires_at IS NULL OR anti_social_check_expires_at > now - 30 days`
+    - または `companies.referral_badge IS NOT NULL`
+  - 会社検索の `p_has_any_badge` は今回の要求に合わせて上記 3 条件へ狭める。Task 47-5 由来の `company_badges` 系 verified/expired を `認証済み` に含める設計は外し、詳細バッジは既存 `badgeTypes` の責務に戻す。
+  - UI 上の legacy boolean badge filters は `認証済みのみ` 1 個に集約する。
+    - [`src/components/search/SearchFilters.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchFilters.tsx) では `identityVerified`, `antiSocialChecked`, `hasReferralBadge`, `hasAnyBadge` を露出しない。
+    - `badgeTypes` の詳細バッジ選択 UI は別レイヤーとして残し、今回のスコープでは削除しない。
+    - `badgeTypes` を 1 件でも選んだ時は company search の `verifiedOnly` を自動で OFF に寄せる。詳細バッジ検索は top-level `認証済み` の AND 条件ではなく override 扱いとし、`company_badges-only` 企業も拾えるようにする。
+  - URL の canonical param は両ページとも `verifiedOnly` に統一する。
+    - query 未指定は `verifiedOnly = ON` とみなす。
+    - 明示的に未認証を含める時だけ `verifiedOnly=false` を URL に載せる。
+    - これにより URL 直叩き・ブックマーク・戻る/進むの既定挙動を「安全側 = 認証済みのみ」に寄せつつ、既定 ON のためだけの冗長 query を避ける。
+  - company search の route/page は legacy query を read 互換で解釈する。
+    - 優先順位は `verifiedOnly` 明示指定を最優先にする。`verifiedOnly=false&hasAnyBadge=true` のような混在 URL でも explicit `verifiedOnly` を勝たせる。
+    - `verifiedOnly` が無く、legacy badge params に `true` が 1 つでもあれば `verifiedOnly=true` 相当に正規化する。旧 deep link の `?identityVerified=true` / `?antiSocialChecked=true` / `?hasReferralBadge=true` / `?hasAnyBadge=true` は、個別条件の再現ではなく新 top-level OR filter への広い互換入力として扱う。
+    - `verifiedOnly` が無く、legacy badge params に `true` が無く `false` だけがある場合は `verifiedOnly=false` 相当に正規化する。これにより旧 URL の `?hasAnyBadge=false` を新既定 ON で誤って絞り込まない。
+    - router から新たに URL を書く時は legacy params を出さず、`verifiedOnly=false` のみを opt-out として使う。
+    - 初回表示時に legacy params や `verifiedOnly=true` が URL に残っていた場合は、同じ解釈結果を保ったまま canonical URL へ `router.replace` して history を汚さず正規化する。
+  - project search の verified filter は DB query 側で処理する。
+    - app-layer filter にすると cursor pagination と `totalCount` が壊れるため、`projects -> companies!inner` join を count/data query の両方に入れる。
+    - `compensation` だけは既存どおり app-layer 補正を維持するが、`verifiedOnly` は DB 側で先に絞る。
+    - `projects.status = 'published'` は現行どおり常時適用し、`companies.status = 'active'` は今回の verified filter 導入で新たに常時追加しない。`verifiedOnly=false` の結果集合は現行 route と一致させ、会社 status の厳格化は別タスクへ分離する。
+  - navigation の新リンクは [`src/components/navigation/AuthenticatedUserHeader.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/navigation/AuthenticatedUserHeader.tsx) の desktop/mobile 両方で同じ `NAV_LINKS` 配列から出す。既存の `/projects/search` 導線と並ぶ探索導線として扱う。
+- **影響範囲**:
+  - ナビゲーション:
+    - [`src/components/navigation/AuthenticatedUserHeader.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/navigation/AuthenticatedUserHeader.tsx)
+    - [`src/components/navigation/AuthenticatedUserHeader.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/navigation/AuthenticatedUserHeader.test.tsx)
+  - 会社検索:
+    - [`src/app/(protected)/search/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/(protected)/search/page.tsx)
+    - [`src/components/search/SearchFilters.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchFilters.tsx)
+    - [`src/components/search/SearchAssistPanel.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchAssistPanel.tsx)
+    - [`src/components/search/SearchAssistPanel.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchAssistPanel.test.tsx)
+    - 新規 `src/lib/search/query-state.ts`（company search の canonical parse/serialize 集約先）
+    - [`src/lib/search/validation.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/search/validation.ts)
+    - [`src/lib/search/validation.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/search/validation.test.ts)
+    - [`src/app/api/search/companies/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/search/companies/route.ts)
+    - [`src/__tests__/integration/search/companies.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/integration/search/companies.test.ts)
+    - `supabase/migrations/*search_companies_and_users*` の追加 migration（`p_has_any_badge` の意味修正）
+  - 案件検索:
+    - [`src/app/projects/search/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/projects/search/page.tsx)
+    - [`src/components/projects/ProjectSearchFilter.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/projects/ProjectSearchFilter.tsx)
+    - [`src/lib/projects/search.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/projects/search.ts)
+    - [`src/__tests__/unit/projects/search.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/unit/projects/search.test.ts)
+    - [`src/app/api/projects/search/route.ts`](/Users/uenoyama/claude_projects/enjine_app/src/app/api/projects/search/route.ts)
+    - [`src/__tests__/integration/projects/search.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/integration/projects/search.test.ts)
+  - 必要なら新規 component test:
+    - `src/components/search/SearchFilters.test.tsx`
+    - `src/components/projects/ProjectSearchFilter.test.tsx`
+- **実装ステップ**:
+  - 1. 認証済みの canonical contract を先に固定する。
+    - company / project 共通で `verifiedOnly` を parse/serialize する helper 契約を決める。company search は新規 shared helper に寄せ、`initialValues`、active chip、`clear all`、`reset`、初回 `router.replace` まで同じ canonical parser/serializer を使う。
+    - default ON, `verifiedOnly=false` のみ明示 opt-out, legacy company params read 互換という URL 仕様を page と validation に反映する。
+    - URL 正規化の優先順位を固定する。`verifiedOnly` 明示指定 > legacy badge params の `true` > legacy badge params の `false` > 何も無い場合は既定 ON の順で解釈する。
+    - anti-social の grace period 30 日を project search 側にも持ち込み、定義差を無くす。
+  - 2. 会社検索の UI と API を集約仕様へ寄せる。
+    - `SearchFilters` の legacy checkbox 群を `認証済みのみ` 1 件に集約し、初期値を ON にする。
+    - `SearchFilters` の初期展開判定では `verifiedOnly=true` を「既定 state」として除外し、明示条件が無い時は現状どおり閉じた初期表示を保つ。
+    - `/search` page の active filter / clear all / router.push を `verifiedOnly` 前提に整理し、legacy params を再出力しない。
+    - `badgeTypes` を選んだ時は UI 操作・URL 手入力・戻る/進むを含めて effective `verifiedOnly=false` と解釈し、canonical URL も `verifiedOnly=false` を保持する。これにより詳細バッジ検索が `company_badges-only` 企業を除外しないよう UI/URL/API を揃える。
+    - company search route は legacy params を `verifiedOnly` に正規化し、RPC には統一済みの意味だけを渡す。
+    - RPC migration で `p_has_any_badge` の OR 条件から `company_badges` を外し、identity / antisocial / referral の 3 条件に揃える。
+    - migration 適用後は route mock ではなく local Supabase に対する targeted smoke を行い、`p_has_any_badge=true` で company_badges-only 企業が除外される一方、`badgeTypes` 詳細絞り込みは従来どおり company_badges を参照できることを確認する。
+  - 3. 案件検索に verified filter を追加する。
+    - `ProjectSearchFilter` の state と UI に `verifiedOnly` checkbox を追加し、初期値は query 未指定でも ON にする。
+    - `/projects/search` も `verifiedOnly=true` を冗長 param とみなし、初回表示時に canonical URL へ `router.replace` する。`?verifiedOnly=true&cursor=...` の直叩きでは `cursor` は保持しつつ `verifiedOnly=true` だけを落とす。
+    - `/projects/search` page は active filter chip と reset/remove を `verifiedOnly=false` の opt-out 仕様に合わせて更新し、verifiedOnly の ON/OFF 切替時は常に `cursor` を落として先頭ページへ戻す。
+    - `verifiedOnly` 未指定 = 既定 ON は chip には載せず、`ProjectSearchFilter` の summary badge と結果件数下の説明文で「既定で認証済みのみ表示中。未認証も含めるにはチェックを外す」と明示する。`clear all` は空条件ではなく「既定 ON のみ残した状態」に戻す。
+    - `ProjectSearchFilter` の summary 文言・件数ラベル・active count では `verifiedOnly=true` を default state 扱いにし、「全件」と誤読させる表示を消す。
+    - `src/lib/projects/search.ts` で `verifiedOnly` を parse し、route/page 双方の default を 1 箇所に寄せる。
+  - 4. 案件検索 API の join と性能リスクを制御する。
+    - `verifiedOnly=true` の時だけ count/data/cursor lookup を verified-only 専用 query path に切り替える。`verifiedOnly=false` の時は count/data/cursor lookup の query shape 自体を現行 `projects` ベース実装のまま維持する。
+    - verified-only branch の query shape は alias-free `companies!inner(...)` に固定し、root cursor OR と company verified OR を分離する。
+    - [`src/lib/projects/search.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/projects/search.ts) の serializer は `row.company ?? row.companies` の両対応にし、API response shape が branch で変わらないことを unit/integration test で固定する。
+    - cursor lookup も verified-only branch では同じ `companies!inner(...)` + verified 条件付き query を使う。cursor row 自体が現在の verified filter を満たさない、または同条件で再検索して見つからない場合は cursor 無効扱いとして 1 ページ目にフォールバックする。
+    - verified-only branch だけ追加 join コストを払う構造にし、default ON での性能差は local Supabase smoke で確認する。
+  - 5. 回帰テストと文言を揃える。
+    - header test に `/search` 導線を追加する。
+    - company search validation / integration test は `verifiedOnly` の default ON, `verifiedOnly=false`, legacy param 互換, narrowed `hasAnyBadge` semantics を確認する。
+    - project search unit / integration test は parse default, URL opt-out, DB join filter, count/data query 両方への company 条件適用を確認する。
+    - 必要なら component test を追加し、reset 時に company/project の両検索が既定 ON へ戻ることを固定する。
+- **リスクとロールバック**:
+  - リスク: company search の `hasAnyBadge` を 3 条件へ狭めることで、`company_badges` だけを持つ企業が既定結果から外れる。
+    - 対策: その用途は `badgeTypes` 詳細検索に寄せる方針を明記し、今回の仕様変更を plan とレビューで固定する。
+  - リスク: project search の inner join + OR 条件で `count` query が重くなる。
+    - 対策: verified filter は DB 側で一度に掛け、app-layer 追加絞り込みを避ける。必要なら後続で `companies(status, identity_verification_status, anti_social_check_status, referral_badge)` まわりの index/plan を別タスク化する。
+  - リスク: URL 未指定を ON 扱いにすると、既存ブックマークが想定より絞られて見える。
+    - 対策: 明示 opt-out は `verifiedOnly=false` で永続化できるようにし、active chip と文言で状態を可視化する。
+  - ロールバック:
+    - UI/API を戻す前に、Supabase 側は `CREATE OR REPLACE FUNCTION search_companies_and_users(...)` の旧 predicate を再適用する forward rollback migration を追加し、`p_has_any_badge` に `company_badges` を再度含める。
+    - その migration が反映されたのを確認してから、`verifiedOnly` canonicalization・default ON・project search join 条件・SearchAssistPanel 文言を元の UI/API 仕様へ戻す。
+    - 最後に company/project の targeted smoke を再実行し、旧 URL と旧 RPC semantics に戻っていることを確認する。
+- **テスト計画**:
+  - [`src/components/search/SearchAssistPanel.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchAssistPanel.test.tsx)
+    - empty state が `verifiedOnly` 既定 ON と top-level `紹介バッジあり` 廃止後の説明文に更新されること
+    - `clear all` 後の説明が「全件」ではなく「既定 ON だけ残る」挙動を案内すること
+  - 新規 `src/lib/search/query-state` test
+    - legacy URL / canonical URL / `router.replace` 変換が同じ解釈へ正規化されること
+    - `badgeTypes` 選択時に `verifiedOnly=false` へ寄ること
+  - [`src/components/navigation/AuthenticatedUserHeader.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/navigation/AuthenticatedUserHeader.test.tsx)
+    - desktop/mobile の両方で `企業・ユーザーを探す` が `/search` を向くこと
+  - [`src/lib/search/validation.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/lib/search/validation.test.ts)
+    - `verifiedOnly` 未指定で ON
+    - `verifiedOnly=false` で OFF
+    - legacy badge params が read 互換で ON/OFF に正規化されること
+    - `verifiedOnly` と legacy params が同時にある時は explicit `verifiedOnly` が勝つこと
+  - [`src/__tests__/unit/search/validation.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/unit/search/validation.test.ts)
+    - `src/lib/search/validation.ts` と同じ canonical contract を回帰保護すること
+  - [`src/__tests__/integration/search/companies.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/integration/search/companies.test.ts)
+    - route が canonicalized param を RPC に渡すこと
+    - `verifiedOnly=false` 時だけ未認証企業を含めること
+  - local Supabase migration smoke
+    - migration 適用後に `search_companies_and_users(p_has_any_badge := true)` を 3 パターンの fixture で叩き、`company_badges` のみ保有企業が除外されること
+    - 同じ fixture で `badgeTypes` 指定時は company_badges ベースの詳細絞り込みが維持されること
+    - `badgeTypes` 指定時は `verifiedOnly=false` へ寄せた URL / API 契約でも company_badges-only 企業を拾えること
+  - [`src/__tests__/unit/projects/search.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/unit/projects/search.test.ts)
+    - `parseSearchParams` の default ON / explicit OFF
+    - serializer が `row.company` / `row.companies` のどちらでも company 名を取り出せること
+  - [`src/__tests__/integration/projects/search.test.ts`](/Users/uenoyama/claude_projects/enjine_app/src/__tests__/integration/projects/search.test.ts)
+    - count/data query が同じ company verified 条件を持つこと
+    - anti-social grace period と referral badge OR が適用されること
+    - `verifiedOnly=false` で join filter が外れること
+    - `verifiedOnly` と `cursor` の同時指定でも cursor 側 OR と company verified OR が衝突しないこと
+    - filtered set 外の cursor を受けた時は cursor 無効扱いで 1 ページ目へフォールバックすること
+  - local Supabase route smoke
+    - `/api/projects/search?verifiedOnly=true&cursor=...` が verified-only branch の実 query 構文で成功すること
+    - `/api/projects/search?verifiedOnly=false` が現行 branch と同じ件数/shapeを返すこと
+  - [`src/components/search/SearchFilters.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/search/SearchFilters.test.tsx)
+    - reset が空条件ではなく `verifiedOnly=true` に戻ること
+  - [`src/components/projects/ProjectSearchFilter.test.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/components/projects/ProjectSearchFilter.test.tsx)
+    - reset が空条件ではなく `verifiedOnly=true` に戻ること
+  - page-level canonicalization test
+    - [`src/app/(protected)/search/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/(protected)/search/page.tsx) が legacy/company URL 読み込み直後に canonical URL へ `router.replace` すること
+    - [`src/app/projects/search/page.tsx`](/Users/uenoyama/claude_projects/enjine_app/src/app/projects/search/page.tsx) が `verifiedOnly=true` を再出力せず、reset / clear all / chip remove でも default ON を保った canonical URL を push/replace すること
+  - **未決事項**:
+  - なし。今回の Plan では次を固定する。
+    - `認証済み` は identity / antisocial(30日 grace 含む) / referral の OR
+    - URL 既定値は `verifiedOnly` 未指定 = ON
+    - UI 上の legacy 4 バッジチェックは 1 つの `認証済みのみ` に集約
